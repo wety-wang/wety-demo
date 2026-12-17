@@ -49,7 +49,7 @@ public class OperationLogPageQueryDTO extends PageableDTO implements CriteriaQue
     /**
      * 操作时间范围，区间查询
      */
-    @CriteriaExpression(expressionType = ExpressionType.BEWTEEN)
+    @CriteriaExpression(expressionType = ExpressionType.BETWEEN)
     @Schema(description = "操作时间范围")
     @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
     private List<Date> operationTime;

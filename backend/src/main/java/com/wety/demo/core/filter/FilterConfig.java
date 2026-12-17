@@ -5,18 +5,35 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 
 /**
+ * Servlet 过滤器链顺序与路径映射配置。
+ *
+ * <p>执行顺序：{@link AppThreadLocalCleanFilter} (HIGHEST_PRECEDENCE, {@code /*})
+ * -&gt; {@link ClientIpSyncFilter} (0) -&gt; {@link AuthenticationFilter} (1) -&gt; {@link AuthorizationFilter} (2)。</p>
+ *
  * @author wety
  */
 @Configuration
 public class FilterConfig {
 
-    @Value("${application.filter.pattern:}")
+    @Value("${application.filter.pattern:/bac/*}")
     private String[] allUrlPatterns;
 
     @Bean
-    public FilterRegistrationBean<ClientIpSyncFilter> clientIpSyncFilterRegistration(ClientIpSyncFilter clientIpSyncFilter) {
+    public FilterRegistrationBean<AppThreadLocalCleanFilter> appThreadLocalCleanFilterRegistration(
+            AppThreadLocalCleanFilter appThreadLocalCleanFilter) {
+        FilterRegistrationBean<AppThreadLocalCleanFilter> filterRegistrationBean = new FilterRegistrationBean<>();
+        filterRegistrationBean.setFilter(appThreadLocalCleanFilter);
+        filterRegistrationBean.addUrlPatterns("/*");
+        filterRegistrationBean.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        return filterRegistrationBean;
+    }
+
+    @Bean
+    public FilterRegistrationBean<ClientIpSyncFilter> clientIpSyncFilterRegistration(
+            ClientIpSyncFilter clientIpSyncFilter) {
         FilterRegistrationBean<ClientIpSyncFilter> filterRegistrationBean = new FilterRegistrationBean<>();
         filterRegistrationBean.setFilter(clientIpSyncFilter);
         filterRegistrationBean.addUrlPatterns(allUrlPatterns);
@@ -26,7 +43,8 @@ public class FilterConfig {
 
     @Bean
     @ConditionalOnBean(AuthenticationFilter.class)
-    public FilterRegistrationBean<AuthenticationFilter> authenticationFilterRegistration(AuthenticationFilter authenticationFilter) {
+    public FilterRegistrationBean<AuthenticationFilter> authenticationFilterRegistration(
+            AuthenticationFilter authenticationFilter) {
         FilterRegistrationBean<AuthenticationFilter> filterRegistrationBean = new FilterRegistrationBean<>();
         filterRegistrationBean.setFilter(authenticationFilter);
         filterRegistrationBean.addUrlPatterns(allUrlPatterns);
@@ -36,29 +54,12 @@ public class FilterConfig {
 
     @Bean
     @ConditionalOnBean(AuthorizationFilter.class)
-    public FilterRegistrationBean<AuthorizationFilter> authorizationFilterRegistration(AuthorizationFilter authorizationFilter) {
+    public FilterRegistrationBean<AuthorizationFilter> authorizationFilterRegistration(
+            AuthorizationFilter authorizationFilter) {
         FilterRegistrationBean<AuthorizationFilter> filterRegistrationBean = new FilterRegistrationBean<>();
         filterRegistrationBean.setFilter(authorizationFilter);
         filterRegistrationBean.addUrlPatterns(allUrlPatterns);
         filterRegistrationBean.setOrder(2);
-        return filterRegistrationBean;
-    }
-
-    @Bean
-    public FilterRegistrationBean<HttpMessageConverterWrapMarkingFilter> httpMessageConverterWrapMarkingFilterRegistration(HttpMessageConverterWrapMarkingFilter httpMessageConverterWrapMarkingFilter) {
-        FilterRegistrationBean<HttpMessageConverterWrapMarkingFilter> filterRegistrationBean = new FilterRegistrationBean<>();
-        filterRegistrationBean.setFilter(httpMessageConverterWrapMarkingFilter);
-        filterRegistrationBean.addUrlPatterns(allUrlPatterns);
-        filterRegistrationBean.setOrder(3);
-        return filterRegistrationBean;
-    }
-
-    @Bean
-    public FilterRegistrationBean<AppThreadLocalCleanFilter> appThreadLocalCleanFilterRegistration(AppThreadLocalCleanFilter appThreadLocalCleanFilter) {
-        FilterRegistrationBean<AppThreadLocalCleanFilter> filterRegistrationBean = new FilterRegistrationBean<>();
-        filterRegistrationBean.setFilter(appThreadLocalCleanFilter);
-        filterRegistrationBean.addUrlPatterns(allUrlPatterns);
-        filterRegistrationBean.setOrder(4);
         return filterRegistrationBean;
     }
 }

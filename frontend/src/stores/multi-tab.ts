@@ -19,9 +19,14 @@ export const useMultiTab = defineStore('multi-tab', () => {
   const list = ref<MultiTabItem[]>([])
   const activeKey = shallowRef()
   const refreshItem = ref<MultiTabItem | null>(null)
+  const refreshKeyMap = reactive<Record<string, number>>({})
   const appStore = useAppStore()
   const cacheList = ref<string[]>([])
   const message = useMessage()
+
+  const getRouteRefreshKey = (fullPath: string) => {
+    return refreshKeyMap[fullPath] ?? 0
+  }
   const addItem = (route: RouteLocationNormalizedLoaded) => {
     if (!route)
       return
@@ -91,14 +96,32 @@ export const useMultiTab = defineStore('multi-tab', () => {
     list.value = list.value.filter(item => item.fullPath !== key)
   }
 
-  const refresh = (key: string) => {
+  const refresh = async (key: string) => {
     const item = list.value.find(item => item.fullPath === key)
-    if (item) {
+    if (!item || item.loading)
+      return
+
+    item.loading = true
+    refreshItem.value = item
+    // 先移除 KeepAlive 缓存并在下一次 DOM 更新周期等待剪枝完成，再递增 key 触发单次全新挂载
+    if (appStore.layoutSetting.keepAlive && item.name) {
       cacheList.value = cacheList.value.filter(name => name !== item.name)
-      item.loading = true
-      refreshItem.value = item
-      router.replace(`/redirect/${encodeURIComponent(item.fullPath)}`)
+      await nextTick()
     }
+
+    refreshKeyMap[item.fullPath] = (refreshKeyMap[item.fullPath] ?? 0) + 1
+
+    if (appStore.layoutSetting.keepAlive && item.name) {
+      const currentRoute = router.currentRoute.value
+      if (currentRoute.fullPath === item.fullPath && currentRoute.meta?.keepAlive && !cacheList.value.includes(item.name))
+        cacheList.value.push(item.name)
+    }
+
+    setTimeout(() => {
+      item.loading = false
+      if (refreshItem.value === item)
+        refreshItem.value = null
+    }, 300)
   }
 
   const switchTab = (key: any) => {
@@ -145,6 +168,7 @@ export const useMultiTab = defineStore('multi-tab', () => {
   const clear = () => {
     list.value = []
     cacheList.value = []
+    Object.keys(refreshKeyMap).forEach(key => delete refreshKeyMap[key])
     activeKey.value = undefined
     refreshItem.value = null
   }
@@ -152,6 +176,7 @@ export const useMultiTab = defineStore('multi-tab', () => {
     list,
     activeKey,
     cacheList,
+    getRouteRefreshKey,
     close,
     clear,
     closeLeft,

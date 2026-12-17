@@ -19,20 +19,22 @@ const columns: TableColumnType<LoginLogInfoVO>[] = [
   {
     title: '序号',
     dataIndex: 'index',
-    width: 80,
+    width: 65,
+    align: 'center',
     customRender: ({ index }) => {
       return h('span', null, { default: () => index + 1 })
     },
     fixed: 'left',
   },
-  { title: '登录名', dataIndex: 'accountLoginName', width: 100, sorter: true },
-  { title: '用户名', dataIndex: 'accountName', width: 140, sorter: true },
-  { title: '所属部门', dataIndex: 'deptName', width: 140, customRender: ({ text }) => text || '-' },
-  { title: '客户端IP', dataIndex: 'clientIp', width: 100 },
+  { title: '登录名', dataIndex: 'accountLoginName', width: 110, sorter: true },
+  { title: '用户名', dataIndex: 'accountName', width: 120, sorter: true },
+  { title: '所属部门', dataIndex: 'deptName', width: 130, ellipsis: { showTitle: true }, customRender: ({ text }) => text || '-' },
+  { title: '客户端IP', dataIndex: 'clientIp', width: 130 },
   {
     title: '结果',
     dataIndex: 'result',
-    width: 100,
+    width: 90,
+    align: 'center',
     customRender: ({ text }) => {
       const meta = ResultMap[text] ?? { label: String(text ?? ''), color: 'default' }
       return h(Tag, { color: meta.color }, { default: () => meta.label })
@@ -41,15 +43,15 @@ const columns: TableColumnType<LoginLogInfoVO>[] = [
   {
     title: '登录时间',
     dataIndex: 'operationTime',
-    width: 180,
+    width: 170,
     sorter: true,
     customRender: ({ text }) => (text ? dayjs(text).format('YYYY-MM-DD HH:mm:ss') : ''),
   },
   {
     title: '描述',
     dataIndex: 'description',
-    ellipsis: true,
-    width: 200,
+    ellipsis: { showTitle: true },
+    width: 220,
     resizable: true,
   },
 ]
@@ -74,7 +76,7 @@ const formSchema: FormItemSchema[] = [
       :form-schema="formSchema"
       :query-api="async (params) => await listLoginLogPageable(params)"
       :table-props="{
-        scroll: { x: 1000 },
+        scroll: { x: 'max-content' },
         bordered: true,
       }"
     />

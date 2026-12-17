@@ -6,19 +6,26 @@ import type { FormItemSchema } from '~@/components/query-form-card/schema'
 import { message, Modal } from 'ant-design-vue'
 import { queryDeptTree } from '~@/api/org/dept'
 import { deleteUser, listUserPageable, updateUserStatus } from '~@/api/org/user'
+import DictTag from '~@/components/dict-tag/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
+import { useDict } from '~@/composables/dict'
 import UserEditModal from './components/user-edit-modal/index.vue'
 import UserResetPwdModal from './components/user-reset-pwd-modal/index.vue'
 
 const userStore = useUserStore()
+const { hasAccess } = useAccess()
 const currentUserCode = computed(() => String(userStore.userInfo?.id ?? ''))
 const isCurrentSuperAdmin = computed(() => userStore.isSuperAdmin)
 
-// 用户状态选项（account.disabled：0 启用，1 禁用）
-const disabledOptions = [
-  { label: '启用', value: 0 },
-  { label: '禁用', value: 1 },
-]
+// 账号状态字典（account.disabled：0 正常，1 禁用）
+const disabledFallbackMap = {
+  0: { label: '正常', color: 'success' },
+  1: { label: '禁用', color: 'error' },
+}
+const { options: disabledOptions } = useDict('sys_account_disabled', [
+  { label: '正常', value: 0, tagType: 'success' },
+  { label: '禁用', value: 1, tagType: 'error' },
+])
 
 // 左侧部门树状态
 const deptLoading = ref(false)
@@ -93,7 +100,7 @@ const columns: TableColumnType<OrgUserInfoVO>[] = [
   {
     title: '序号',
     dataIndex: 'index',
-    width: 70,
+    width: 65,
     align: 'center',
     customRender: ({ index }) => h('span', null, { default: () => index + 1 }),
     fixed: 'left',
@@ -102,7 +109,7 @@ const columns: TableColumnType<OrgUserInfoVO>[] = [
     title: '姓名',
     dataIndex: 'userName',
     key: 'userName',
-    width: 150,
+    width: 140,
     sorter: true,
     fixed: 'left',
   },
@@ -110,73 +117,74 @@ const columns: TableColumnType<OrgUserInfoVO>[] = [
     title: '登录名',
     dataIndex: 'loginName',
     key: 'loginName',
-    width: 130,
+    width: 120,
     sorter: true,
   },
   {
     title: '主部门',
     dataIndex: 'primaryDeptName',
     key: 'primaryDeptName',
-    width: 140,
+    width: 130,
+    ellipsis: { showTitle: true },
     customRender: ({ text }) => text || '-',
   },
   {
     title: '岗位',
     dataIndex: 'positionNames',
     key: 'positionNames',
-    width: 160,
+    width: 140,
   },
   {
     title: '角色',
     dataIndex: 'roleNames',
     key: 'roleNames',
-    width: 160,
+    width: 140,
   },
   {
     title: '手机号',
     dataIndex: 'phoneNumber',
     key: 'phoneNumber',
-    width: 130,
+    width: 125,
     customRender: ({ text }) => text || '-',
   },
   {
     title: '邮箱',
     dataIndex: 'email',
     key: 'email',
-    width: 170,
-    ellipsis: true,
+    width: 160,
+    ellipsis: { showTitle: true },
     customRender: ({ text }) => text || '-',
   },
   {
     title: '状态',
     dataIndex: 'disabled',
     key: 'disabled',
-    width: 90,
+    width: 85,
     align: 'center',
   },
   {
     title: '创建时间',
     dataIndex: 'createTime',
     key: 'createTime',
-    width: 170,
+    width: 165,
     sorter: true,
   },
   {
     title: '操作',
     key: 'action',
-    width: 240,
+    width: 225,
     fixed: 'right',
   },
 ]
 
 // 查询表单 Schema
-const formSchema: FormItemSchema[] = [
+const formSchema = computed<FormItemSchema[]>(() => [
   { name: 'userName', label: '姓名', type: 'input', placeholder: '请输入姓名' },
   { name: 'loginName', label: '登录名', type: 'input', placeholder: '请输入登录名' },
   { name: 'phoneNumber', label: '手机号', type: 'input', placeholder: '请输入手机号' },
-  { name: 'disabled', label: '状态', type: 'select', placeholder: '请选择状态', options: disabledOptions },
+  { name: 'disabled', label: '状态', type: 'select', placeholder: '请选择状态', options: disabledOptions.value },
   { name: 'email', label: '邮箱', type: 'input', placeholder: '请输入邮箱', advanced: true },
-]
+])
 
 const superRef = ref<InstanceType<typeof SuperTableCard> | null>(null)
 const editModalRef = ref<InstanceType<typeof UserEditModal> | null>(null)
@@ -318,7 +326,7 @@ onMounted(() => {
           :query-api="queryUserList"
           :table-props="{
             rowKey: 'code',
-            scroll: { x: 1300 },
+            scroll: { x: 'max-content' },
             bordered: true,
           }"
         >
@@ -327,7 +335,7 @@ onMounted(() => {
               <a-tag v-if="selectedDeptName" closable color="blue" @close="handleSelectAllDept">
                 部门：{{ selectedDeptName }}
               </a-tag>
-              <a-button type="primary" @click="openAdd">
+              <a-button v-if="hasAccess('101-03-02')" type="primary" @click="openAdd">
                 新增用户
               </a-button>
             </a-space>
@@ -362,14 +370,13 @@ onMounted(() => {
             </template>
 
             <template v-else-if="column.key === 'disabled'">
-              <a-tag :color="record.disabled === 0 ? 'success' : 'error'">
-                {{ record.disabled === 0 ? '启用' : '禁用' }}
-              </a-tag>
+              <DictTag dict-type="sys_account_disabled" :value="record.disabled" :fallback-map="disabledFallbackMap" />
             </template>
 
             <template v-else-if="column.key === 'action'">
               <a-space :size="4">
                 <a-button
+                  v-if="hasAccess('101-03-03')"
                   type="link"
                   size="small"
                   :disabled="!canEditRow(record)"
@@ -378,6 +385,7 @@ onMounted(() => {
                   修改
                 </a-button>
                 <a-button
+                  v-if="hasAccess('101-03-05')"
                   type="link"
                   size="small"
                   :disabled="!canToggleStatusRow(record)"
@@ -386,6 +394,7 @@ onMounted(() => {
                   {{ record.disabled === 0 ? '禁用' : '启用' }}
                 </a-button>
                 <a-button
+                  v-if="hasAccess('101-03-06')"
                   type="link"
                   size="small"
                   :disabled="!canEditRow(record)"
@@ -394,6 +403,7 @@ onMounted(() => {
                   重置密码
                 </a-button>
                 <a-button
+                  v-if="hasAccess('101-03-04')"
                   type="link"
                   size="small"
                   danger

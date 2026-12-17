@@ -3,6 +3,7 @@ package com.wety.demo.module.user.controller;
 import com.wety.demo.common.constant.GlobalConst;
 import com.wety.demo.common.dto.CodeNameDTO;
 import com.wety.demo.common.dto.UniversalCodeDTO;
+import com.wety.demo.core.annotation.LoginOnly;
 import com.wety.demo.core.annotation.OperationLog;
 import com.wety.demo.core.annotation.Permission;
 import com.wety.demo.core.annotation.PermissionHolder;
@@ -27,6 +28,8 @@ import com.wety.demo.module.user.vo.RolePermissionVO;
 import com.wety.demo.module.user.vo.RoleUserInfoVO;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.Operation;
+import jakarta.annotation.Resource;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,7 +38,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import jakarta.annotation.Resource;
 import java.util.List;
 
 /**
@@ -77,7 +79,7 @@ public class RoleController {
             findMethodNames = {"desc=buildRoleListPageableDesc(#dto)"},
             descriptionTemplate = "#desc"
     )
-    public Page<RoleInfoVO> listPageable(@RequestBody RolePageQueryDTO pageDTO) {
+    public Page<RoleInfoVO> listPageable(@Valid @RequestBody RolePageQueryDTO pageDTO) {
         return roleService.listPageable(pageDTO);
     }
 
@@ -86,6 +88,7 @@ public class RoleController {
      *
      * @return 有效角色列表
      */
+    @LoginOnly
     @GetMapping(value = "/listAll")
     @Operation(summary = "查询全部有效角色")
     public List<CodeNameDTO> listAll() {
@@ -106,7 +109,7 @@ public class RoleController {
             spelKeys = {"dto=saveDTO"},
             descriptionTemplate = "'新增角色：' + #dto.name"
     )
-    public String add(@RequestBody RoleAddDTO saveDTO) {
+    public String add(@Valid @RequestBody RoleAddDTO saveDTO) {
         roleService.add(saveDTO);
         return GlobalConst.SUCCESS;
     }
@@ -125,7 +128,7 @@ public class RoleController {
             spelKeys = {"dto=saveDTO"},
             descriptionTemplate = "'修改角色：' + #dto.code + ' -> ' + #dto.name"
     )
-    public String update(@RequestBody RoleUpdateDTO saveDTO) {
+    public String update(@Valid @RequestBody RoleUpdateDTO saveDTO) {
         roleService.update(saveDTO);
         return GlobalConst.SUCCESS;
     }
@@ -142,9 +145,11 @@ public class RoleController {
     @OperationLog(
             operationType = OperationType.DELETE,
             spelKeys = {"dto=codeDTO"},
-            descriptionTemplate = "'删除角色：' + #dto.code"
+            beanClasses = {com.wety.demo.module.auditlog.util.LogDescriptionBuilder.class},
+            findMethodNames = {"desc=buildRoleDeleteDesc(#dto)"},
+            descriptionTemplate = "#desc"
     )
-    public String delete(@RequestBody UniversalCodeDTO codeDTO) {
+    public String delete(@Valid @RequestBody UniversalCodeDTO codeDTO) {
         roleService.delete(codeDTO.getCode());
         return GlobalConst.SUCCESS;
     }
@@ -163,7 +168,7 @@ public class RoleController {
             spelKeys = {"dto=dto"},
             descriptionTemplate = "'查询角色权限：' + #dto.code"
     )
-    public RolePermissionVO queryPermission(@RequestBody UniversalCodeDTO dto) {
+    public RolePermissionVO queryPermission(@Valid @RequestBody UniversalCodeDTO dto) {
         List<String> codes = permissionService.listLeafPermissionCode(dto.getCode());
         List<PermissionHolder> hierarchicalList = PermissionCache.getPermissionHierarchicalList();
         RolePermissionVO rolePermissionVO = new RolePermissionVO();
@@ -186,7 +191,7 @@ public class RoleController {
             spelKeys = {"dto=dto"},
             descriptionTemplate = "'修改角色权限：' + #dto.roleCode + '，权限数=' + (#dto.permissionCodeList == null ? 0 : #dto.permissionCodeList.size())"
     )
-    public String updatePermission(@RequestBody RolePermissionUpdateDTO dto) {
+    public String updatePermission(@Valid @RequestBody RolePermissionUpdateDTO dto) {
         permissionService.saveRolePermissions(dto.getRoleCode(), dto.getPermissionCodeList());
         return GlobalConst.SUCCESS;
     }
@@ -207,7 +212,7 @@ public class RoleController {
             findMethodNames = {"desc=buildRoleUserListPageableDesc(#dto)"},
             descriptionTemplate = "#desc"
     )
-    public Page<RoleUserInfoVO> listRoleUserPageable(@RequestBody RoleUserPageQueryDTO pageDTO) {
+    public Page<RoleUserInfoVO> listRoleUserPageable(@Valid @RequestBody RoleUserPageQueryDTO pageDTO) {
         return roleUserService.listPageable(pageDTO);
     }
 
@@ -216,6 +221,7 @@ public class RoleController {
      *
      * @return 未删除用户列表
      */
+    @LoginOnly
     @GetMapping(value = "/listAllUser")
     @Operation(summary = "查询所有有效用户")
     public List<CodeNameDTO> listAllUser() {
@@ -236,7 +242,7 @@ public class RoleController {
             spelKeys = {"dto=roleUserAddDTO"},
             descriptionTemplate = "'新增关联用户到角色：' + #dto.roleCode + '，用户数=' + (#dto.accountCodes == null ? 0 : #dto.accountCodes.size())"
     )
-    public String addRoleUser(@RequestBody RoleUserAddDTO roleUserAddDTO) {
+    public String addRoleUser(@Valid @RequestBody RoleUserAddDTO roleUserAddDTO) {
         roleUserService.addRoleUser(roleUserAddDTO);
         return GlobalConst.SUCCESS;
     }
@@ -255,7 +261,7 @@ public class RoleController {
             spelKeys = {"dto=roleUserDeleteDTO"},
             descriptionTemplate = "'删除角色的关联用户：' + #dto.roleCode + ' -> ' + #dto.accountCode"
     )
-    public String deleteRoleUser(@RequestBody RoleUserDeleteDTO roleUserDeleteDTO) {
+    public String deleteRoleUser(@Valid @RequestBody RoleUserDeleteDTO roleUserDeleteDTO) {
         roleUserService.deleteRoleUser(roleUserDeleteDTO);
         return GlobalConst.SUCCESS;
     }
@@ -274,7 +280,7 @@ public class RoleController {
             spelKeys = {"dto=dto"},
             descriptionTemplate = "'查询角色数据权限：' + #dto.code"
     )
-    public RoleDataScopeVO queryDataScope(@RequestBody UniversalCodeDTO dto) {
+    public RoleDataScopeVO queryDataScope(@Valid @RequestBody UniversalCodeDTO dto) {
         return roleService.queryDataScope(dto.getCode());
     }
 
@@ -292,7 +298,7 @@ public class RoleController {
             spelKeys = {"dto=dto"},
             descriptionTemplate = "'修改角色数据权限：' + #dto.roleCode + '，范围=' + #dto.dataScope"
     )
-    public String updateDataScope(@RequestBody RoleDataScopeUpdateDTO dto) {
+    public String updateDataScope(@Valid @RequestBody RoleDataScopeUpdateDTO dto) {
         roleService.updateDataScope(dto);
         return GlobalConst.SUCCESS;
     }

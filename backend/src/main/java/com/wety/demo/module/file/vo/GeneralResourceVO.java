@@ -2,8 +2,8 @@ package com.wety.demo.module.file.vo;
 
 import com.wety.demo.common.entity.GeneralResourceEntity;
 import io.swagger.v3.oas.annotations.media.Schema;
-
 import jakarta.persistence.Column;
+import org.apache.commons.lang3.StringUtils;
 
 /**
  * @author wety
@@ -38,7 +38,8 @@ public class GeneralResourceVO {
         this.name = entity.getName();
         this.uri = entity.getUri();
         this.original = entity.getOriginal();
-        this.url = serverHost + entity.getUri();
+        String host = StringUtils.removeEnd(StringUtils.defaultString(serverHost), "/");
+        this.url = host + StringUtils.defaultString(entity.getUri());
     }
 
     public String getCode() {

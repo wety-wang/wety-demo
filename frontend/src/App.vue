@@ -6,6 +6,10 @@ const appStore = useAppStore()
 const { theme } = storeToRefs(appStore)
 const layoutMenu = useLayoutMenu()
 useLayoutMenuProvide(layoutMenu, appStore)
+
+onMounted(() => {
+  void appStore.loadPublicConfig()
+})
 </script>
 
 <template>

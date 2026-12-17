@@ -4,21 +4,29 @@ import type { PositionInfoVO } from '~@/api/org/position'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
 import { message, Modal } from 'ant-design-vue'
 import { deletePosition, listPositionPageable, updatePositionStatus } from '~@/api/org/position'
+import DictTag from '~@/components/dict-tag/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
+import { useDict } from '~@/composables/dict'
 import PositionEditModal from './components/position-edit-modal/index.vue'
 
-// 状态选项
-const statusOptions = [
-  { label: '启用', value: 1 },
-  { label: '停用', value: 0 },
-]
+const { hasAccess } = useAccess()
+
+// 通用状态字典
+const statusFallbackMap = {
+  1: { label: '启用', color: 'success' },
+  0: { label: '停用', color: 'error' },
+}
+const { options: statusOptions } = useDict('sys_common_status', [
+  { label: '启用', value: 1, tagType: 'success' },
+  { label: '停用', value: 0, tagType: 'error' },
+])
 
 // 表格列定义
 const columns: TableColumnType<PositionInfoVO>[] = [
   {
     title: '序号',
     dataIndex: 'index',
-    width: 80,
+    width: 65,
     align: 'center',
     customRender: ({ index }) => h('span', null, { default: () => index + 1 }),
     fixed: 'left',
@@ -27,21 +35,21 @@ const columns: TableColumnType<PositionInfoVO>[] = [
     title: '岗位名称',
     dataIndex: 'name',
     key: 'name',
-    width: 160,
+    width: 150,
     sorter: true,
   },
   {
     title: '岗位编码',
     dataIndex: 'postCode',
     key: 'postCode',
-    width: 160,
+    width: 140,
     sorter: true,
   },
   {
     title: '排序',
     dataIndex: 'sortOrder',
     key: 'sortOrder',
-    width: 90,
+    width: 75,
     align: 'center',
     sorter: true,
   },
@@ -49,38 +57,38 @@ const columns: TableColumnType<PositionInfoVO>[] = [
     title: '状态',
     dataIndex: 'status',
     key: 'status',
-    width: 100,
+    width: 85,
     align: 'center',
   },
   {
     title: '备注',
     dataIndex: 'remark',
     key: 'remark',
-    width: 220,
-    ellipsis: true,
+    width: 200,
+    ellipsis: { showTitle: true },
     customRender: ({ text }) => text || '-',
   },
   {
     title: '创建时间',
     dataIndex: 'createTime',
     key: 'createTime',
-    width: 180,
+    width: 165,
     sorter: true,
   },
   {
     title: '操作',
     key: 'action',
-    width: 200,
+    width: 180,
     fixed: 'right',
   },
 ]
 
 // 查询表单 Schema
-const formSchema: FormItemSchema[] = [
+const formSchema = computed<FormItemSchema[]>(() => [
   { name: 'name', label: '岗位名称', type: 'input', placeholder: '请输入岗位名称' },
   { name: 'postCode', label: '岗位编码', type: 'input', placeholder: '请输入岗位编码' },
-  { name: 'status', label: '状态', type: 'select', placeholder: '请选择状态', options: statusOptions },
-]
+  { name: 'status', label: '状态', type: 'select', placeholder: '请选择状态', options: statusOptions.value },
+])
 
 const superRef = ref<InstanceType<typeof SuperTableCard> | null>(null)
 const editModalRef = ref<InstanceType<typeof PositionEditModal> | null>(null)
@@ -128,31 +136,32 @@ function handleDelete(record: PositionInfoVO | Record<string, any>) {
       :query-api="async (params) => await listPositionPageable(params)"
       :table-props="{
         rowKey: 'code',
-        scroll: { x: 1000 },
+        scroll: { x: 'max-content' },
         bordered: true,
       }"
     >
       <template #table-extra>
-        <a-button type="primary" @click="openEdit()">
+        <a-button v-access="'101-02-02'" type="primary" @click="openEdit()">
           新增岗位
         </a-button>
       </template>
 
       <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'status'">
-          <a-tag :color="record.status === 1 ? 'success' : 'default'">
-            {{ record.status === 1 ? '启用' : '停用' }}
-          </a-tag>
+        <template v-if="column.key === 'postCode'">
+          <span class="inline-flex items-center gap-1 whitespace-nowrap">{{ record.postCode }}</span>
+        </template>
+        <template v-else-if="column.key === 'status'">
+          <DictTag dict-type="sys_common_status" :value="record.status" :fallback-map="statusFallbackMap" />
         </template>
         <template v-else-if="column.key === 'action'">
           <a-space :size="4">
-            <a-button type="link" size="small" @click="openEdit(record)">
+            <a-button v-if="hasAccess('101-02-03')" type="link" size="small" @click="openEdit(record)">
               修改
             </a-button>
-            <a-button type="link" size="small" @click="handleToggleStatus(record)">
+            <a-button v-if="hasAccess('101-02-05')" type="link" size="small" @click="handleToggleStatus(record)">
               {{ record.status === 1 ? '停用' : '启用' }}
             </a-button>
-            <a-button type="link" size="small" danger @click="handleDelete(record)">
+            <a-button v-if="hasAccess('101-02-04')" type="link" size="small" danger @click="handleDelete(record)">
               删除
             </a-button>
           </a-space>

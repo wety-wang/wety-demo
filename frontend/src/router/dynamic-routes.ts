@@ -34,7 +34,7 @@ export default [
         name: 'DashboardWorkplace',
         component: () => import('~/pages/dashboard/workplace/index.vue'),
         meta: {
-          title: '监控页',
+          title: '工作台',
         },
       },
     ],
@@ -401,6 +401,7 @@ export default [
     meta: {
       title: '组织架构',
       icon: 'ApartmentOutlined',
+      access: ['101-00-00'],
     },
     component: basicRouteMap.RouteView,
     children: [
@@ -411,6 +412,7 @@ export default [
         meta: {
           title: '部门管理',
           keepAlive: true,
+          access: ['101-01-00', '101-01-01'],
         },
       },
       {
@@ -420,6 +422,7 @@ export default [
         meta: {
           title: '岗位管理',
           keepAlive: true,
+          access: ['101-02-00', '101-02-01'],
         },
       },
       {
@@ -429,6 +432,7 @@ export default [
         meta: {
           title: '用户管理',
           keepAlive: true,
+          access: ['101-03-00', '101-03-01'],
         },
       },
       {
@@ -438,6 +442,7 @@ export default [
         meta: {
           title: '角色管理',
           keepAlive: true,
+          access: ['101-04-00', '101-04-01'],
         },
       },
     ],
@@ -450,6 +455,7 @@ export default [
     meta: {
       title: '审计日志',
       icon: 'AuditOutlined',
+      access: ['102-00-00'],
     },
     component: basicRouteMap.RouteView,
     children: [
@@ -460,6 +466,7 @@ export default [
         meta: {
           title: '登录日志',
           keepAlive: true,
+          access: ['102-01-00', '102-01-01'],
         },
       },
       {
@@ -469,6 +476,41 @@ export default [
         meta: {
           title: '操作日志',
           keepAlive: true,
+          access: ['102-02-00', '102-02-01'],
+        },
+      },
+    ],
+  },
+  // 系统管理
+  {
+    path: '/system',
+    redirect: '/system/dict',
+    name: 'System',
+    meta: {
+      title: '系统管理',
+      icon: 'SettingOutlined',
+      access: ['103-00-00'],
+    },
+    component: basicRouteMap.RouteView,
+    children: [
+      {
+        path: '/system/dict',
+        name: 'SystemDictManage',
+        component: () => import('~/pages/system/dict/index.vue'),
+        meta: {
+          title: '数据字典',
+          keepAlive: true,
+          access: ['103-01-00', '103-01-01'],
+        },
+      },
+      {
+        path: '/system/config',
+        name: 'SystemConfigManage',
+        component: () => import('~/pages/system/config/index.vue'),
+        meta: {
+          title: '系统参数',
+          keepAlive: true,
+          access: ['103-02-00', '103-02-01'],
         },
       },
     ],
@@ -488,7 +530,7 @@ export default [
         name: 'AccountCenter',
         component: () => import('~/pages/account/center.vue'),
         meta: {
-          title: '个人主页',
+          title: '个人中心',
         },
       },
       {

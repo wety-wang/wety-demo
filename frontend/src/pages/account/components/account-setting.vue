@@ -21,10 +21,10 @@ const data = computed<DataItem[]>(() => {
       <template #renderItem="{ item }">
         <a-list-item>
           <a-list-item-meta
-            description="未绑定"
+            description="暂未开通第三方账号绑定"
           >
             <template #title>
-              <a href="https://www.antdv.com/">{{ item.title }}</a>
+              <span class="font-medium">{{ item.title }}</span>
             </template>
             <template #avatar>
               <TaobaoOutlined v-if="item.avatar === 'TaobaoOutlined' " style="color: #ff4000;" class="account-setting-avatar" />
@@ -33,8 +33,8 @@ const data = computed<DataItem[]>(() => {
             </template>
           </a-list-item-meta>
           <template #actions>
-            <a-button type="link">
-              绑定
+            <a-button type="link" disabled>
+              暂未开通
             </a-button>
           </template>
         </a-list-item>

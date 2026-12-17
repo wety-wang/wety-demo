@@ -1,171 +1,402 @@
 package com.wety.demo.module.file.service;
 
 import com.wety.demo.common.constant.GlobalConst;
+import com.wety.demo.common.entity.AccountEntity;
 import com.wety.demo.common.entity.GeneralResourceEntity;
 import com.wety.demo.common.entity.GeneralResourceEntityRepository;
 import com.wety.demo.common.exception.CustomException;
 import com.wety.demo.common.util.UUIDGenerator;
+import com.wety.demo.core.datascope.DataScopeChecker;
+import com.wety.demo.core.misc.AppThreadLocal;
+import com.wety.demo.module.file.storage.FileStorageService;
 import com.wety.demo.module.file.vo.GeneralResourceVO;
-import org.apache.commons.collections.CollectionUtils;
+import com.wety.demo.module.user.constant.AccountTypeConst;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletResponse;
 import org.apache.commons.io.IOUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.CollectionUtils;
 import org.springframework.web.multipart.MultipartFile;
 
-import jakarta.annotation.Resource;
-import jakarta.servlet.http.HttpServletResponse;
-import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.UnsupportedEncodingException;
-import java.nio.file.Files;
-import java.nio.file.Paths;
-import java.text.SimpleDateFormat;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Optional;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
+ * 通用文件资源服务（集成扩展名白名单、魔数/ContentType 校验、存储抽象及下载鉴权）。
+ *
  * @author wety
  */
 @Service
+@Transactional(readOnly = true)
 public class GeneralResourceService {
+
     private static final Logger log = LoggerFactory.getLogger(GeneralResourceService.class);
+
+    private static final DateTimeFormatter SUBDIR_FORMATTER = DateTimeFormatter.ofPattern("yyMMdd");
+
+    private static final String DEFAULT_ALLOWED_EXTENSIONS =
+            "jpg,jpeg,png,gif,webp,bmp,pdf,doc,docx,xls,xlsx,ppt,pptx,txt,csv,zip,rar,7z";
+
+    /** 无论配置如何均严格禁止的危险脚本/可执行扩展名。 */
+    private static final Set<String> FORBIDDEN_EXTENSIONS = Set.of(
+            "html", "htm", "xhtml", "svg", "svgz", "js", "mjs", "cjs",
+            "jsp", "jspx", "asp", "aspx", "php", "phtml", "cgi", "pl", "py", "rb",
+            "exe", "dll", "so", "sh", "bash", "bat", "cmd", "ps1", "vbs", "jar", "war", "class"
+    );
+
+    /** 严格禁止的危险 Content-Type。 */
+    private static final Set<String> FORBIDDEN_CONTENT_TYPES = Set.of(
+            "text/html", "application/xhtml+xml", "image/svg+xml",
+            "text/javascript", "application/javascript", "application/x-javascript"
+    );
+
+    private static final Map<String, Set<String>> EXPECTED_CONTENT_TYPES = Map.ofEntries(
+            Map.entry("jpg", Set.of("image/jpeg", "image/jpg", "image/pjpeg")),
+            Map.entry("jpeg", Set.of("image/jpeg", "image/jpg", "image/pjpeg")),
+            Map.entry("png", Set.of("image/png", "image/x-png")),
+            Map.entry("gif", Set.of("image/gif")),
+            Map.entry("webp", Set.of("image/webp")),
+            Map.entry("bmp", Set.of("image/bmp", "image/x-ms-bmp")),
+            Map.entry("pdf", Set.of("application/pdf")),
+            Map.entry("zip", Set.of("application/zip", "application/x-zip-compressed", "application/x-zip", "multipart/x-zip")),
+            Map.entry("txt", Set.of("text/plain")),
+            Map.entry("csv", Set.of("text/csv", "text/plain", "application/csv", "application/vnd.ms-excel"))
+    );
 
     @Resource
     private GeneralResourceEntityRepository generalResourceEntityRepository;
 
-    @Value("${application.upload.host}")
-    private String serverHost;
+    @Resource
+    private FileStorageService fileStorageService;
 
+    @Resource
+    private DataScopeChecker dataScopeChecker;
+
+    @Value("${application.upload.host:}")
+    private String serverHost = "";
+
+    @Value("${application.upload.allowed-extensions:" + DEFAULT_ALLOWED_EXTENSIONS + "}")
+    private String allowedExtensionsConfig = DEFAULT_ALLOWED_EXTENSIONS;
+
+    /**
+     * 安全上传文件并持久化资源元数据。
+     *
+     * @param file 上传文件
+     * @return 上传后的资源 VO
+     */
+    @Transactional(rollbackFor = Exception.class)
     public GeneralResourceVO upload(MultipartFile file) {
-        //保存上传的资源文件路径，路径在部署jar包同级目录。
-        String path = System.getProperty("user.dir") + "/static/upload/";
-        SimpleDateFormat simpleDateFormat = new SimpleDateFormat("yyMMdd");
-        String subdir = simpleDateFormat.format(new Date());
+        if (file == null || file.isEmpty()) {
+            throw new CustomException("上传文件不能为空", 400);
+        }
 
-        File dir = new File(path + subdir);
-        // 如果不存在则创建目录
-        if (!dir.exists()) {
-            dir.mkdirs();
-        }
-        String original = file.getOriginalFilename();
-        String fileName = UUIDGenerator.generatorUUID() + "." + getSuffixFileName(file.getOriginalFilename());
-        log.warn("[文件上传][file name:{}]", fileName);
-        File targetFile = new File(dir, fileName);
-        log.warn("[文件上传][准备上传文件][file:{}]", targetFile.getAbsolutePath());
-        if (!targetFile.exists()) {
-            try {
-                file.transferTo(targetFile);
-            } catch (Exception e) {
-                log.error("[文件上传][上传失败][file:" + targetFile.getAbsolutePath() + "]", e);
-                throw new CustomException(e);
-            }
-        }
-        log.warn("[文件上传][保存完成][file:{}]", targetFile.getAbsolutePath());
-        String uri = "/upload/" + subdir + "/" + fileName;
+        String originalFilename = sanitizeOriginalFilename(file.getOriginalFilename());
+        String extension = extractAndValidateExtension(originalFilename);
+        validateContentType(extension, file.getContentType());
+        validateMagicBytes(extension, file);
+
+        String subdir = LocalDate.now().format(SUBDIR_FORMATTER);
+        String resourceCode = UUIDGenerator.generatorUUID();
+        String storedFileName = UUIDGenerator.generatorUUID() + "." + extension;
+        String relativePath = subdir + "/" + storedFileName;
+
+        String absolutePath = fileStorageService.store(file, relativePath);
+        log.info("[文件上传] 保存完成，code={}, relativePath={}", resourceCode, relativePath);
+
+        Date now = new Date();
+        AccountEntity currentAccount = AppThreadLocal.getInstance().getCurrentAccount();
+
         GeneralResourceEntity entity = new GeneralResourceEntity();
-        entity.setUri(uri);
-        entity.setAbsolutePath(targetFile.getAbsolutePath());
-        entity.setCode(UUIDGenerator.generatorUUID());
-        entity.setName(fileName);
-        entity.setCreateTime(new Date());
-        entity.setPath("static/upload/" + subdir + "/" + fileName);
-        entity.setUpdateTime(new Date());
-        entity.setOriginal(original);
+        entity.setCode(resourceCode);
+        entity.setName(storedFileName);
+        entity.setUri("/upload/" + relativePath);
+        entity.setOriginal(originalFilename);
+        entity.setPath(relativePath);
+        entity.setAbsolutePath(absolutePath);
+        if (currentAccount != null && StringUtils.isNotBlank(currentAccount.getCode())) {
+            entity.setOwnerCode(currentAccount.getCode());
+        }
+        entity.setCreateTime(now);
+        entity.setUpdateTime(now);
         generalResourceEntityRepository.save(entity);
 
         return new GeneralResourceVO(entity, serverHost);
     }
 
     /**
-     * 文件绑定
+     * 重新绑定指定业务归属者关联的资源集合。
      *
-     * @param ownerCode    归属者编号
-     * @param resourceList 文件集合 取消绑定传null
-     * @throws Exception
+     * @param ownerCode    归属者编码
+     * @param resourceList 资源编码列表（传 null 或空集合表示解绑全部）
+     * @return 操作结果
      */
-    public String rebindResource(String ownerCode, List<String> resourceList) throws Exception {
+    @Transactional(rollbackFor = Exception.class)
+    public String rebindResource(String ownerCode, List<String> resourceList) {
+        if (StringUtils.isBlank(ownerCode)) {
+            throw new CustomException("归属编码不能为空", 400);
+        }
         generalResourceEntityRepository.updateToNullByOwnerCode(ownerCode);
         return bindResource(ownerCode, resourceList);
     }
 
-    public String bindResource(String ownerCode, List<String> resourceList) throws Exception {
-        if (CollectionUtils.isNotEmpty(resourceList)) {
-            for (String resourceCode : resourceList) {
-                if (resourceCode == null) {
-                    continue;
-                }
-                Optional<GeneralResourceEntity> optional = generalResourceEntityRepository.findByCode(resourceCode);
-                if (optional.isPresent()) {
-                    GeneralResourceEntity entity = optional.get();
-                    entity.setOwnerCode(ownerCode);
-                    generalResourceEntityRepository.save(entity);
-                } else {
-                    throw new Exception("资源不存在");
-                }
-            }
+    /**
+     * 批量绑定资源归属者。
+     *
+     * @param ownerCode    归属者编码
+     * @param resourceList 资源编码列表
+     * @return 操作结果
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public String bindResource(String ownerCode, List<String> resourceList) {
+        if (StringUtils.isBlank(ownerCode)) {
+            throw new CustomException("归属编码不能为空", 400);
         }
+        if (CollectionUtils.isEmpty(resourceList)) {
+            return GlobalConst.SUCCESS;
+        }
+        Set<String> codeSet = resourceList.stream()
+                .filter(StringUtils::isNotBlank)
+                .map(String::trim)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (codeSet.isEmpty()) {
+            return GlobalConst.SUCCESS;
+        }
+
+        List<GeneralResourceEntity> entities = generalResourceEntityRepository.findAllByCodeIn(codeSet);
+        if (entities.size() != codeSet.size()) {
+            throw new CustomException("存在不存在的资源编码", 400);
+        }
+        Date now = new Date();
+        for (GeneralResourceEntity entity : entities) {
+            entity.setOwnerCode(ownerCode.trim());
+            entity.setUpdateTime(now);
+        }
+        generalResourceEntityRepository.saveAll(entities);
         return GlobalConst.SUCCESS;
     }
 
-    public static String getSuffixFileName(File file) {
-        if (null == file) {
-            return null;
-        }
-        String name = file.getName();
-        int idx = name.lastIndexOf(".");
-        if (idx != -1) {
-            name = name.substring(idx + 1);
-        }
-        return name;
-    }
-
     /**
-     * 获取文件后缀名
+     * 安全提取文件后缀名（不含点号）。
      *
-     * @param file
-     * @return
+     * @param fileName 文件名
+     * @return 扩展名（无扩展名时返回空字符串）
      */
-    public static String getSuffixFileName(String file) {
-        return getSuffixFileName(new File(file));
+    public static String getSuffixFileName(String fileName) {
+        if (StringUtils.isBlank(fileName)) {
+            return "";
+        }
+        String baseName = extractBaseName(fileName);
+        int idx = baseName.lastIndexOf('.');
+        if (idx <= 0 || idx == baseName.length() - 1) {
+            return "";
+        }
+        return baseName.substring(idx + 1).toLowerCase(Locale.ROOT);
     }
 
     /**
-     * 下载
-     * @param res
-     * @param dto
+     * 下载指定编码的文件资源。
+     *
+     * <p>先校验资源记录与当前登录用户访问权限，再通过 {@link FileStorageService} 校验路径安全并打开输入流，
+     * 确认可读后再写入安全下载响应头，避免异常时响应头已被污染。</p>
+     *
+     * @param res  HTTP 响应
+     * @param code 资源业务编码
      */
-    public void download(HttpServletResponse res, String code) throws UnsupportedEncodingException {
-        Optional<GeneralResourceEntity> optional = generalResourceEntityRepository.findByCode(code);
-        String filePath;
-        String fileName;
-        if (optional.isPresent()) {
-            try {
-                filePath = optional.get().getPath();
-                fileName = optional.get().getName();
-            } catch (Exception e) {
-                throw new CustomException("文件生成失败");
-            }
-        } else {
-            throw new CustomException("资源不存在[" + code + "]");
+    public void download(HttpServletResponse res, String code) {
+        if (StringUtils.isBlank(code)) {
+            throw new CustomException("资源编码不能为空", 400);
         }
+        GeneralResourceEntity entity = generalResourceEntityRepository.findByCode(code.trim())
+                .orElseThrow(() -> new CustomException("资源不存在[" + code + "]", 404));
 
-        // 返回流
-        res.setContentType("text/html;charset=UTF-8");
-        res.setContentType("application/octet-stream");
-        res.setHeader("Content-Disposition", "attachment;filename=" + java.net.URLEncoder.encode(fileName, "UTF-8"));
+        assertDownloadAccessible(entity);
 
-        // 返回流
-        try (OutputStream outputStream = res.getOutputStream(); InputStream inputStream = Files.newInputStream(Paths.get(filePath))) {
+        String relativePath = normalizeStorageRelativePath(entity.getPath());
+        String rawDownloadName = StringUtils.defaultIfBlank(entity.getOriginal(), entity.getName());
+        String downloadName = sanitizeHeaderFileName(StringUtils.defaultIfBlank(rawDownloadName, entity.getCode()));
+        String encodedFileName = URLEncoder.encode(downloadName, StandardCharsets.UTF_8).replace("+", "%20");
+
+        // 先打开输入流确认文件存在、路径合法且可读，再设置下载响应头
+        try (InputStream inputStream = fileStorageService.loadAsStream(relativePath)) {
+            res.setContentType("application/octet-stream");
+            res.setHeader("X-Content-Type-Options", "nosniff");
+            res.setHeader("Content-Disposition", "attachment;filename*=UTF-8''" + encodedFileName);
+            OutputStream outputStream = res.getOutputStream();
             IOUtils.copy(inputStream, outputStream);
             outputStream.flush();
-        } catch (Exception e) {
-            log.error("文件下载错误", e);
-            throw new CustomException("文件下载失败");
+        } catch (CustomException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.error("文件下载失败，code={}", code, ex);
+            throw new CustomException("文件下载失败", 500);
         }
     }
 
+    private void assertDownloadAccessible(GeneralResourceEntity entity) {
+        AccountEntity currentAccount = AppThreadLocal.getInstance().getCurrentAccount();
+        if (currentAccount == null) {
+            throw new CustomException("未登录或无权下载该资源", 401);
+        }
+        if (isSuperAdmin(currentAccount)) {
+            return;
+        }
+        String ownerCode = entity.getOwnerCode();
+        if (StringUtils.isBlank(ownerCode) || ownerCode.equals(currentAccount.getCode())) {
+            return;
+        }
+        if (dataScopeChecker != null && dataScopeChecker.isAccessible(null, ownerCode)) {
+            return;
+        }
+        throw new CustomException("无权下载该资源", 403);
+    }
+
+    private String sanitizeOriginalFilename(String rawFilename) {
+        if (StringUtils.isBlank(rawFilename) || rawFilename.indexOf('\0') >= 0) {
+            throw new CustomException("文件名不能为空或包含非法字符", 400);
+        }
+        String baseName = extractBaseName(rawFilename).trim();
+        if (StringUtils.isBlank(baseName) || ".".equals(baseName) || "..".equals(baseName)) {
+            throw new CustomException("文件名非法", 400);
+        }
+        return baseName;
+    }
+
+    private static String extractBaseName(String rawName) {
+        String normalized = rawName.replace('\\', '/');
+        int lastSlash = normalized.lastIndexOf('/');
+        return lastSlash >= 0 ? normalized.substring(lastSlash + 1) : normalized;
+    }
+
+    private String extractAndValidateExtension(String filename) {
+        String ext = getSuffixFileName(filename);
+        if (StringUtils.isBlank(ext)) {
+            throw new CustomException("不支持无扩展名的文件上传", 400);
+        }
+        if (FORBIDDEN_EXTENSIONS.contains(ext)) {
+            throw new CustomException("出于安全原因禁止上传该类型文件: " + ext, 400);
+        }
+        Set<String> allowedSet = parseAllowedExtensions();
+        if (!allowedSet.contains(ext)) {
+            throw new CustomException("不支持的文件扩展名: " + ext, 400);
+        }
+        return ext;
+    }
+
+    private Set<String> parseAllowedExtensions() {
+        String raw = StringUtils.defaultIfBlank(allowedExtensionsConfig, DEFAULT_ALLOWED_EXTENSIONS);
+        return Arrays.stream(raw.split(","))
+                .map(String::trim)
+                .filter(StringUtils::isNotBlank)
+                .map(ext -> ext.toLowerCase(Locale.ROOT))
+                .filter(ext -> !FORBIDDEN_EXTENSIONS.contains(ext))
+                .collect(Collectors.toSet());
+    }
+
+    private void validateContentType(String ext, String rawContentType) {
+        if (StringUtils.isBlank(rawContentType)) {
+            return;
+        }
+        String mediaType = rawContentType.split(";")[0].trim().toLowerCase(Locale.ROOT);
+        if (FORBIDDEN_CONTENT_TYPES.contains(mediaType)) {
+            throw new CustomException("禁止上传的 Content-Type: " + mediaType, 400);
+        }
+        if ("application/octet-stream".equals(mediaType)) {
+            return;
+        }
+        Set<String> expected = EXPECTED_CONTENT_TYPES.get(ext);
+        if (expected != null && !expected.contains(mediaType)) {
+            throw new CustomException("文件 Content-Type 与扩展名不匹配: " + mediaType, 400);
+        }
+    }
+
+    private void validateMagicBytes(String ext, MultipartFile file) {
+        byte[] header = new byte[16];
+        int read;
+        try (InputStream is = file.getInputStream()) {
+            read = is.read(header);
+        } catch (IOException ex) {
+            throw new CustomException("读取上传文件内容失败", 400);
+        }
+        if (read <= 0) {
+            throw new CustomException("上传文件内容为空", 400);
+        }
+
+        boolean valid = switch (ext) {
+            case "jpg", "jpeg" -> read >= 3
+                    && (header[0] & 0xFF) == 0xFF
+                    && (header[1] & 0xFF) == 0xD8
+                    && (header[2] & 0xFF) == 0xFF;
+            case "png" -> read >= 8
+                    && (header[0] & 0xFF) == 0x89 && header[1] == 0x50
+                    && header[2] == 0x4E && header[3] == 0x47
+                    && header[4] == 0x0D && header[5] == 0x0A
+                    && header[6] == 0x1A && header[7] == 0x0A;
+            case "gif" -> read >= 6
+                    && header[0] == 'G' && header[1] == 'I' && header[2] == 'F'
+                    && header[3] == '8' && (header[4] == '7' || header[4] == '9') && header[5] == 'a';
+            case "bmp" -> read >= 2 && header[0] == 'B' && header[1] == 'M';
+            case "webp" -> read >= 12
+                    && header[0] == 'R' && header[1] == 'I' && header[2] == 'F' && header[3] == 'F'
+                    && header[8] == 'W' && header[9] == 'E' && header[10] == 'B' && header[11] == 'P';
+            case "pdf" -> read >= 5
+                    && header[0] == '%' && header[1] == 'P' && header[2] == 'D'
+                    && header[3] == 'F' && header[4] == '-';
+            case "zip", "docx", "xlsx", "pptx" -> read >= 4
+                    && header[0] == 'P' && header[1] == 'K'
+                    && ((header[2] == 0x03 && header[3] == 0x04)
+                    || (header[2] == 0x05 && header[3] == 0x06)
+                    || (header[2] == 0x07 && header[3] == 0x08));
+            case "rar" -> read >= 4
+                    && header[0] == 'R' && header[1] == 'a' && header[2] == 'r' && header[3] == '!';
+            case "7z" -> read >= 6
+                    && (header[0] & 0xFF) == 0x37 && (header[1] & 0xFF) == 0x7A
+                    && (header[2] & 0xFF) == 0xBC && (header[3] & 0xFF) == 0xAF
+                    && (header[4] & 0xFF) == 0x27 && (header[5] & 0xFF) == 0x1C;
+            default -> true;
+        };
+        if (!valid) {
+            throw new CustomException("文件内容与扩展名不匹配（文件头校验失败）: " + ext, 400);
+        }
+    }
+
+    private String normalizeStorageRelativePath(String storedPath) {
+        if (StringUtils.isBlank(storedPath)) {
+            throw new CustomException("文件路径无效", 400);
+        }
+        String normalized = storedPath.trim().replace('\\', '/');
+        // 兼容历史数据中以 static/upload/ 开头的相对路径
+        if (normalized.startsWith("static/upload/")) {
+            normalized = normalized.substring("static/upload/".length());
+        } else if (normalized.startsWith("/static/upload/")) {
+            normalized = normalized.substring("/static/upload/".length());
+        }
+        return normalized;
+    }
+
+    private String sanitizeHeaderFileName(String rawName) {
+        return rawName.replace("\r", "").replace("\n", "");
+    }
+
+    private boolean isSuperAdmin(AccountEntity account) {
+        return GlobalConst.YESI.equals(account.getSuperAdmin())
+                || AccountTypeConst.ADMIN.equals(account.getType());
+    }
 }

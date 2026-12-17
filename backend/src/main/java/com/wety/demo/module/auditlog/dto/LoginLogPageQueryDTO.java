@@ -47,10 +47,10 @@ public class LoginLogPageQueryDTO extends PageableDTO implements CriteriaQueryOb
     private String clientIp;
 
     /**
-     * 操作时间，模糊查询
+     * 操作时间，范围查询
      */
-    @CriteriaExpression(expressionType = ExpressionType.BEWTEEN)
-    @Schema(description = "操作时间, 模糊搜索")
+    @CriteriaExpression(expressionType = ExpressionType.BETWEEN)
+    @Schema(description = "操作时间范围")
     @JsonFormat(pattern = "yyyy-MM-dd", timezone = "GMT+8")
     private List<Date> operationTime;
 

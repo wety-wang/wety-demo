@@ -13,6 +13,7 @@ declare global {
   const asyncComputed: typeof import('@vueuse/core')['asyncComputed']
   const autoResetRef: typeof import('@vueuse/core')['autoResetRef']
   const breakpointsEnum: typeof import('../src/composables/query-breakpoints')['breakpointsEnum']
+  const clearDictCache: typeof import('../src/composables/dict')['clearDictCache']
   const computed: typeof import('vue')['computed']
   const computedAsync: typeof import('@vueuse/core')['computedAsync']
   const computedEager: typeof import('@vueuse/core')['computedEager']
@@ -107,6 +108,7 @@ declare global {
   const shallowReadonly: typeof import('vue')['shallowReadonly']
   const shallowRef: typeof import('vue')['shallowRef']
   const storeToRefs: typeof import('pinia')['storeToRefs']
+  const syncDocumentTitle: typeof import('../src/composables/meta-title')['syncDocumentTitle']
   const syncRef: typeof import('@vueuse/core')['syncRef']
   const syncRefs: typeof import('@vueuse/core')['syncRefs']
   const templateRef: typeof import('@vueuse/core')['templateRef']
@@ -179,6 +181,7 @@ declare global {
   const useDeviceOrientation: typeof import('@vueuse/core')['useDeviceOrientation']
   const useDevicePixelRatio: typeof import('@vueuse/core')['useDevicePixelRatio']
   const useDevicesList: typeof import('@vueuse/core')['useDevicesList']
+  const useDict: typeof import('../src/composables/dict')['useDict']
   const useDisplayMedia: typeof import('@vueuse/core')['useDisplayMedia']
   const useDocumentVisibility: typeof import('@vueuse/core')['useDocumentVisibility']
   const useDraggable: typeof import('@vueuse/core')['useDraggable']
@@ -346,6 +349,9 @@ declare global {
   // @ts-ignore
   export type { MultiTabItem } from '../src/stores/multi-tab'
   import('../src/stores/multi-tab')
+  // @ts-ignore
+  export type { DictOption } from '../src/composables/dict'
+  import('../src/composables/dict')
   // @ts-ignore
   export type { TablePaginationProps, TableRowSelectionsProps, AfterQueryResult, TableQueryOptions } from '../src/composables/table-query'
   import('../src/composables/table-query')

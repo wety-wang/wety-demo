@@ -19,9 +19,10 @@ import com.wety.demo.module.user.dto.RolePageQueryDTO;
 import com.wety.demo.module.user.dto.RoleUpdateDTO;
 import com.wety.demo.module.user.vo.RoleDataScopeVO;
 import com.wety.demo.module.user.vo.RoleInfoVO;
-import org.apache.commons.collections.CollectionUtils;
+import org.springframework.util.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -31,7 +32,6 @@ import org.springframework.transaction.annotation.Transactional;
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -48,6 +48,14 @@ import java.util.stream.Collectors;
  */
 @Service
 public class RoleService {
+
+    /** 分页查询允许排序字段白名单。 */
+    private static final Set<String> ALLOWED_SORT_COLUMNS = Set.of(
+            "id", "code", "name", "dataScope", "createTime", "updateTime"
+    );
+
+    /** 下拉选择列表最大返回条数，避免无上限全表加载。 */
+    private static final int MAX_DROPDOWN_SIZE = 500;
 
     @Resource
     private RoleEntityRepository roleEntityRepository;
@@ -72,22 +80,31 @@ public class RoleService {
      */
     public Page<RoleInfoVO> listPageable(RolePageQueryDTO pageDTO) {
         pageDTO.setDeleted(GlobalConst.NOT);
-        Pageable pageable = pageDTO.getPageable(new Sort.Order(Sort.Direction.ASC, GlobalConst.SORT_CREATE_TIME));
+        Pageable pageable = pageDTO.getPageableWithDefault(
+                ALLOWED_SORT_COLUMNS,
+                new Sort.Order(Sort.Direction.ASC, GlobalConst.SORT_CREATE_TIME)
+        );
         return roleEntityRepository.findAll(pageDTO, pageable).map(RoleInfoVO::new);
     }
 
     /**
-     * 查询所有未删除角色，供下拉选择使用。
+     * 查询未删除角色，供下拉选择使用（限制最大返回条数，避免全表加载）。
      *
      * @return 角色编码与名称列表
      */
     public List<CodeNameDTO> listAll() {
-        List<RoleEntity> roles = roleEntityRepository.findAllByDeleted(GlobalConst.NOT);
+        Pageable limitPageable = PageRequest.of(
+                0,
+                MAX_DROPDOWN_SIZE,
+                Sort.by(Sort.Order.asc(GlobalConst.SORT_CREATE_TIME), Sort.Order.asc("id"))
+        );
+        List<RoleEntity> roles = roleEntityRepository.findAll(
+                (root, query, cb) -> cb.equal(root.get("deleted"), GlobalConst.NOT),
+                limitPageable
+        ).getContent();
         if (CollectionUtils.isEmpty(roles)) {
             return Collections.emptyList();
         }
-        roles.sort(Comparator.comparing(RoleEntity::getCreateTime, Comparator.nullsLast(Comparator.naturalOrder()))
-                .thenComparing(RoleEntity::getId, Comparator.nullsLast(Comparator.naturalOrder())));
         return roles.stream().map(role -> {
             CodeNameDTO dto = new CodeNameDTO();
             dto.setCode(role.getCode());

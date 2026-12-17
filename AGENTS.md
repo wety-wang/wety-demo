@@ -58,12 +58,12 @@ Entity -> DAO -> Service -> Controller
                  -> 业务规则、事务、对象转换
 ```
 
-- **Entity**：JPA 实体，位于 `com.qust.smp.module.{模块}.entity`。
-- **DAO**：Spring Data JPA 接口，位于 `com.qust.smp.module.{模块}.dao`。
-- **Service**：业务逻辑，位于 `com.qust.smp.module.{模块}.service`。
-- **Controller**：接口适配层，位于 `com.qust.smp.module.{模块}.controller`。
-- **DTO**：请求和服务入参模型，位于 `com.qust.smp.module.{模块}.dto`。
-- **VO**：接口返回模型，位于 `com.qust.smp.module.{模块}.vo`。
+- **Entity**：JPA 实体，新建模块规范位置为 `com.wety.demo.module.{模块}.entity`（当前仓库已有底座、组织架构与系统配置实体集中位于 `com.wety.demo.common.entity`，维护既有实体时按现状就近修改）。
+- **DAO / Repository**：Spring Data JPA 接口，位于 `com.wety.demo.module.{模块}.dao`（已有底座实体对应 `*EntityRepository` 位于 `com.wety.demo.common.entity`）。
+- **Service**：业务逻辑，位于 `com.wety.demo.module.{模块}.service`。
+- **Controller**：接口适配层，位于 `com.wety.demo.module.{模块}.controller`。
+- **DTO**：请求和服务入参模型，位于 `com.wety.demo.module.{模块}.dto`。
+- **VO**：接口返回模型，位于 `com.wety.demo.module.{模块}.vo`。
 
 强制要求：
 
@@ -193,7 +193,7 @@ public class ProductController {
 }
 ```
 
-统一响应包装由 `GlobalResponseAdvice` 处理，Controller 仅返回业务 VO，不得重复手工包装统一响应对象，除非现有接口明确要求。
+统一响应包装由 `GlobalResponseBodyAdvice` 处理，Controller 仅返回业务 VO，不得重复手工包装统一响应对象，除非现有接口明确要求。
 
 ## 5. 命名规范
 
@@ -364,7 +364,7 @@ log.error("更新产品失败，productCode: {}", dto.getCode(), exception);
 - Controller 入参必须执行 Bean Validation。
 - Service 必须校验当前用户、租户、数据归属和操作权限，不能只依赖前端传参。
 - 免登录接口使用 `@NoLogin`，权限控制使用 `@Permission`，操作审计使用 `@OperationLog`。
-- 认证方式为 JWT Bearer Token。
+- 认证方式为 `Authorization: Bearer <token>`（基于会话 Token 与 Caffeine 缓存 / `account_session` 表校验，兼容裸 Token；禁止通过 URL Query 传递签名或认证凭据）。
 - 禁止字符串拼接 SQL、JPQL 或原生查询条件。
 - 文件上传必须校验文件类型、大小、扩展名、存储路径和访问权限。
 - 文件路径必须防止目录穿越，禁止直接信任用户传入路径。
@@ -448,7 +448,7 @@ CREATE TABLE xxx_template (
 ## 14. 前端编码规范
 
 - 使用 Vue 3 Composition API，并遵循现有组件组织方式。
-- 页面组件不得直接散落 Axios 请求；统一通过 `src/services/` 调用后端。
+- 页面组件不得直接散落 Axios 请求；统一通过 `src/api/` 调用后端。
 - 跨组件或跨页面状态统一放入 Pinia Store；局部状态保留在组件内部。
 - 优先复用现有组件、类型、工具方法和样式变量，不得重复造轮子。
 - 接口 DTO/VO 发生变化时，同步更新前端类型、服务封装和页面处理。
@@ -478,7 +478,7 @@ CREATE TABLE xxx_template (
 - [ ] 关键逻辑结构清晰，类、公共方法和业务字段注释完整且与实现一致。
 - [ ] 参数校验、权限、租户隔离、异常和日志处理完整。
 - [ ] 数据库查询无明显 N+1、全表扫描或事务边界问题。
-- [ ] 若涉及表结构或初始化数据变更，已在 `backend/sql/` 补充对应 `upgrade-v*`（及必要时的 `rollback-v*`）脚本并更新 `init-db.sql`。
+- [ ] 若涉及表结构或初始化数据变更，已在 `backend/deploy/sql/` 补充对应 `upgrade-v*`（及必要时的 `rollback-v*`）脚本并更新 `init-db.sql`。
 - [ ] 已补充或更新必要测试。
 - [ ] 已执行相关编译、测试、Lint、类型检查或构建，并记录结果。
 - [ ] 最终 diff 不包含敏感信息、调试代码、死代码和无关变更。

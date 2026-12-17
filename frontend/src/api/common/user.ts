@@ -14,8 +14,20 @@ export interface AccountDTO {
   permissionCodes?: (string | number)[]
 }
 
+export interface UpdateProfileParams {
+  userName: string
+  email?: string
+  phoneNumber?: string
+}
+
 export function getUserInfoApi() {
   return usePost<AccountDTO>('/bac/common/queryAccount', undefined, {
+    loading: true,
+  })
+}
+
+export function updateProfileApi(params: UpdateProfileParams) {
+  return usePost<AccountDTO, UpdateProfileParams>('/bac/common/updateProfile', params, {
     loading: true,
   })
 }

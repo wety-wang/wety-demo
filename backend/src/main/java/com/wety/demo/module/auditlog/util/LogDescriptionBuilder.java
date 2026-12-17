@@ -2,13 +2,34 @@ package com.wety.demo.module.auditlog.util;
 
 import com.wety.demo.common.constant.GlobalConst;
 import com.wety.demo.common.dto.CodeNameDTO;
+import com.wety.demo.common.dto.UniversalCodeDTO;
+import com.wety.demo.common.entity.AccountEntity;
+import com.wety.demo.common.entity.AccountEntityRepository;
+import com.wety.demo.common.entity.DeptEntity;
+import com.wety.demo.common.entity.DeptEntityRepository;
+import com.wety.demo.common.entity.PositionEntity;
+import com.wety.demo.common.entity.PositionEntityRepository;
+import com.wety.demo.common.entity.RoleEntity;
+import com.wety.demo.common.entity.RoleEntityRepository;
+import com.wety.demo.common.entity.SysConfigEntity;
+import com.wety.demo.common.entity.SysConfigEntityRepository;
+import com.wety.demo.common.entity.SysDictItemEntity;
+import com.wety.demo.common.entity.SysDictItemEntityRepository;
+import com.wety.demo.common.entity.SysDictTypeEntity;
+import com.wety.demo.common.entity.SysDictTypeEntityRepository;
 import com.wety.demo.core.annotation.PermissionHolder;
 import com.wety.demo.core.authorization.PermissionCache;
 import com.wety.demo.module.auditlog.constant.OperationType;
 import com.wety.demo.module.auditlog.dto.LoginLogPageQueryDTO;
 import com.wety.demo.module.auditlog.dto.OperationLogPageQueryDTO;
+import com.wety.demo.module.organization.dto.DeptStatusUpdateDTO;
+import com.wety.demo.module.organization.dto.OrgUserResetPasswordDTO;
+import com.wety.demo.module.organization.dto.OrgUserStatusUpdateDTO;
+import com.wety.demo.module.organization.dto.PositionStatusUpdateDTO;
 import com.wety.demo.module.user.service.UserService;
-import org.apache.commons.collections.CollectionUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.util.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
@@ -18,6 +39,8 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -28,8 +51,31 @@ import java.util.stream.Collectors;
 @Component("auditLogDescriptionBuilder")
 public class LogDescriptionBuilder {
 
+    private static final Logger log = LoggerFactory.getLogger(LogDescriptionBuilder.class);
+
     @Resource
     private UserService userService;
+
+    @Resource
+    private SysConfigEntityRepository sysConfigEntityRepository;
+
+    @Resource
+    private SysDictTypeEntityRepository sysDictTypeEntityRepository;
+
+    @Resource
+    private SysDictItemEntityRepository sysDictItemEntityRepository;
+
+    @Resource
+    private DeptEntityRepository deptEntityRepository;
+
+    @Resource
+    private PositionEntityRepository positionEntityRepository;
+
+    @Resource
+    private AccountEntityRepository accountEntityRepository;
+
+    @Resource
+    private RoleEntityRepository roleEntityRepository;
 
     /**
      * 构建“查看登录日志列表”的操作日志描述
@@ -109,9 +155,9 @@ public class LogDescriptionBuilder {
         List<String> filters = new ArrayList<>();
 
         // 模块编码 -> 模块名称（优先还原成模块名称；无法还原时回退展示编码）
-        if (CollectionUtils.isNotEmpty(dto.getModelCodes())) {
+        if (!CollectionUtils.isEmpty(dto.getModelCodes())) {
             List<String> moduleNames = convertModelCodesToNames(dto.getModelCodes());
-            if (CollectionUtils.isNotEmpty(moduleNames)) {
+            if (!CollectionUtils.isEmpty(moduleNames)) {
                 filters.add("模块=" + String.join(",", moduleNames));
             } else {
                 // 兜底：没有找到对应名称时保留原始编码，避免信息丢失
@@ -120,9 +166,9 @@ public class LogDescriptionBuilder {
         }
 
         // 操作人（多选）：根据账户编码还原用户姓名；未命中时保留编码
-        if (CollectionUtils.isNotEmpty(dto.getAccountCodes())) {
+        if (!CollectionUtils.isEmpty(dto.getAccountCodes())) {
             List<String> operatorNames = convertAccountCodesToNames(dto.getAccountCodes());
-            if (CollectionUtils.isNotEmpty(operatorNames)) {
+            if (!CollectionUtils.isEmpty(operatorNames)) {
                 // 成功还原为姓名，按中文逗号拼接
                 filters.add("操作人=" + String.join(",", operatorNames));
             } else {
@@ -132,12 +178,12 @@ public class LogDescriptionBuilder {
         }
 
         // 操作类型（多选）：将 create/update/delete/query 转换为中文展示
-        if (CollectionUtils.isNotEmpty(dto.getOperationTypes())) {
+        if (!CollectionUtils.isEmpty(dto.getOperationTypes())) {
             List<String> typeNames = dto.getOperationTypes().stream()
                     .filter(StringUtils::isNotBlank)
                     .map(OperationType::getNameByCode)
                     .collect(Collectors.toList());
-            if (CollectionUtils.isNotEmpty(typeNames)) {
+            if (!CollectionUtils.isEmpty(typeNames)) {
                 filters.add("操作类型=" + String.join(",", typeNames));
             }
         }
@@ -288,5 +334,227 @@ public class LogDescriptionBuilder {
 
         // 去重并保持顺序
         return names.stream().distinct().collect(Collectors.toList());
+    }
+
+    /**
+     * 构建“删除系统参数”的操作日志描述。
+     *
+     * @param dto 通用编码请求参数
+     * @return 操作描述
+     */
+    public String buildSysConfigDeleteDesc(UniversalCodeDTO dto) {
+        String code = resolveCode(dto == null ? null : dto.getCode());
+        SysConfigEntity entity = findSafely(code,
+                c -> sysConfigEntityRepository.findByCodeAndDeleted(c, GlobalConst.NOT));
+        String target = entity == null
+                ? code
+                : formatNameWithDetail(entity.getConfigName(), entity.getConfigKey(), code);
+        return "删除系统参数：" + target;
+    }
+
+    /**
+     * 构建“删除字典类型”的操作日志描述。
+     *
+     * @param dto 通用编码请求参数
+     * @return 操作描述
+     */
+    public String buildDictTypeDeleteDesc(UniversalCodeDTO dto) {
+        String code = resolveCode(dto == null ? null : dto.getCode());
+        SysDictTypeEntity entity = findSafely(code,
+                c -> sysDictTypeEntityRepository.findByCodeAndDeleted(c, GlobalConst.NOT));
+        String target = entity == null
+                ? code
+                : formatNameWithDetail(entity.getDictName(), entity.getDictType(), code);
+        return "删除字典类型：" + target;
+    }
+
+    /**
+     * 构建“删除字典项”的操作日志描述。
+     *
+     * @param dto 通用编码请求参数
+     * @return 操作描述
+     */
+    public String buildDictItemDeleteDesc(UniversalCodeDTO dto) {
+        String code = resolveCode(dto == null ? null : dto.getCode());
+        SysDictItemEntity entity = findSafely(code,
+                c -> sysDictItemEntityRepository.findByCodeAndDeleted(c, GlobalConst.NOT));
+        String target = entity == null
+                ? code
+                : formatNameWithDetail(entity.getItemLabel(), entity.getItemValue(), code);
+        return "删除字典项：" + target;
+    }
+
+    /**
+     * 构建“删除部门”的操作日志描述。
+     *
+     * @param dto 通用编码请求参数
+     * @return 操作描述
+     */
+    public String buildDeptDeleteDesc(UniversalCodeDTO dto) {
+        String code = resolveCode(dto == null ? null : dto.getCode());
+        DeptEntity entity = findSafely(code,
+                c -> deptEntityRepository.findByCodeAndDeleted(c, GlobalConst.NOT));
+        String target = entity == null ? code : formatName(entity.getName(), code);
+        return "删除部门：" + target;
+    }
+
+    /**
+     * 构建“更新部门状态”的操作日志描述。
+     *
+     * @param dto 启停部门参数
+     * @return 操作描述
+     */
+    public String buildDeptStatusDesc(DeptStatusUpdateDTO dto) {
+        if (dto == null) {
+            return "更新部门状态：";
+        }
+        String code = resolveCode(dto.getCode());
+        DeptEntity entity = findSafely(code,
+                c -> deptEntityRepository.findByCodeAndDeleted(c, GlobalConst.NOT));
+        String target = entity == null ? code : formatName(entity.getName(), code);
+        return appendStatusChange("更新部门状态：" + target, dto.getStatus(),
+                GlobalConst.DATA_STATUS_ENABLE, "启用", "停用");
+    }
+
+    /**
+     * 构建“删除岗位”的操作日志描述。
+     *
+     * @param dto 通用编码请求参数
+     * @return 操作描述
+     */
+    public String buildPositionDeleteDesc(UniversalCodeDTO dto) {
+        String code = resolveCode(dto == null ? null : dto.getCode());
+        PositionEntity entity = findSafely(code,
+                c -> positionEntityRepository.findByCodeAndDeleted(c, GlobalConst.NOT));
+        String target = entity == null
+                ? code
+                : formatNameWithDetail(entity.getName(), entity.getPostCode(), code);
+        return "删除岗位：" + target;
+    }
+
+    /**
+     * 构建“更新岗位状态”的操作日志描述。
+     *
+     * @param dto 启停岗位参数
+     * @return 操作描述
+     */
+    public String buildPositionStatusDesc(PositionStatusUpdateDTO dto) {
+        if (dto == null) {
+            return "更新岗位状态：";
+        }
+        String code = resolveCode(dto.getCode());
+        PositionEntity entity = findSafely(code,
+                c -> positionEntityRepository.findByCodeAndDeleted(c, GlobalConst.NOT));
+        String target = entity == null ? code : formatName(entity.getName(), code);
+        return appendStatusChange("更新岗位状态：" + target, dto.getStatus(),
+                GlobalConst.DATA_STATUS_ENABLE, "启用", "停用");
+    }
+
+    /**
+     * 构建“删除用户”的操作日志描述。
+     *
+     * @param dto 通用编码请求参数
+     * @return 操作描述
+     */
+    public String buildOrgUserDeleteDesc(UniversalCodeDTO dto) {
+        String code = resolveCode(dto == null ? null : dto.getCode());
+        AccountEntity entity = findSafely(code,
+                c -> accountEntityRepository.findByCodeAndDeleted(c, GlobalConst.NOT));
+        String target = entity == null
+                ? code
+                : formatNameWithDetail(entity.getUserName(), entity.getLoginName(), code);
+        return "删除用户：" + target;
+    }
+
+    /**
+     * 构建“更新用户状态”的操作日志描述。
+     *
+     * @param dto 启停用户参数
+     * @return 操作描述
+     */
+    public String buildOrgUserStatusDesc(OrgUserStatusUpdateDTO dto) {
+        if (dto == null) {
+            return "更新用户状态：";
+        }
+        String code = resolveCode(dto.getCode());
+        AccountEntity entity = findSafely(code,
+                c -> accountEntityRepository.findByCodeAndDeleted(c, GlobalConst.NOT));
+        String target = entity == null
+                ? code
+                : formatNameWithDetail(entity.getUserName(), entity.getLoginName(), code);
+        return appendStatusChange("更新用户状态：" + target, dto.getDisabled(),
+                GlobalConst.YESI, "禁用", "启用");
+    }
+
+    /**
+     * 构建“重置用户密码”的操作日志描述。
+     *
+     * @param dto 重置密码参数
+     * @return 操作描述
+     */
+    public String buildOrgUserResetPasswordDesc(OrgUserResetPasswordDTO dto) {
+        String code = resolveCode(dto == null ? null : dto.getCode());
+        AccountEntity entity = findSafely(code,
+                c -> accountEntityRepository.findByCodeAndDeleted(c, GlobalConst.NOT));
+        String target = entity == null
+                ? code
+                : formatNameWithDetail(entity.getUserName(), entity.getLoginName(), code);
+        return "重置用户密码：" + target;
+    }
+
+    /**
+     * 构建“删除角色”的操作日志描述。
+     *
+     * @param dto 通用编码请求参数
+     * @return 操作描述
+     */
+    public String buildRoleDeleteDesc(UniversalCodeDTO dto) {
+        String code = resolveCode(dto == null ? null : dto.getCode());
+        RoleEntity entity = findSafely(code,
+                c -> roleEntityRepository.findByCodeAndDeleted(c, GlobalConst.NOT));
+        String target = entity == null ? code : formatName(entity.getName(), code);
+        return "删除角色：" + target;
+    }
+
+    private String resolveCode(String rawCode) {
+        return StringUtils.isBlank(rawCode) ? "" : rawCode.trim();
+    }
+
+    private <T> T findSafely(String code, Function<String, Optional<T>> finder) {
+        if (StringUtils.isBlank(code)) {
+            return null;
+        }
+        try {
+            return finder.apply(code).orElse(null);
+        } catch (Exception ex) {
+            // 审计日志查询失败绝不允许阻断主业务执行，记录告警并回退使用原始 code
+            log.warn("查询审计日志关联对象失败，code={}", code, ex);
+            return null;
+        }
+    }
+
+    private String formatName(String name, String fallbackCode) {
+        return StringUtils.isNotBlank(name) ? name : fallbackCode;
+    }
+
+    private String formatNameWithDetail(String name, String detail, String fallbackCode) {
+        if (StringUtils.isNotBlank(name) && StringUtils.isNotBlank(detail)) {
+            return name + "（" + detail + "）";
+        }
+        if (StringUtils.isNotBlank(name)) {
+            return name;
+        }
+        if (StringUtils.isNotBlank(detail)) {
+            return detail;
+        }
+        return fallbackCode;
+    }
+
+    private String appendStatusChange(String prefix, Integer value, Integer positiveValue,
+                                      String positiveLabel, String negativeLabel) {
+        if (value == null) {
+            return prefix;
+        }
+        return prefix + " -> " + (positiveValue.equals(value) ? positiveLabel : negativeLabel);
     }
 }

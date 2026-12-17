@@ -9,15 +9,24 @@ import com.wety.demo.common.entity.DeptEntityRepository;
 import com.wety.demo.common.entity.RoleDeptLinkEntityRepository;
 import com.wety.demo.common.entity.RoleEntity;
 import com.wety.demo.common.entity.RoleEntityRepository;
+import com.wety.demo.core.config.CacheConfiguration;
 import com.wety.demo.module.user.constant.AccountTypeConst;
+import jakarta.annotation.Resource;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
 
-import jakarta.annotation.Resource;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
 
 /**
@@ -27,6 +36,9 @@ import java.util.Set;
  */
 @Component
 public class DataScopeResolver {
+
+    /** 启用部门缓存键（存于 {@code deptTree} 缓存命名空间，随部门增删改自动失效）。 */
+    private static final String CACHE_KEY_ACTIVE_DEPTS = "activeDepts";
 
     @Resource
     private AccountRoleLinkEntityRepository accountRoleLinkEntityRepository;
@@ -42,6 +54,9 @@ public class DataScopeResolver {
 
     @Resource
     private RoleDeptLinkEntityRepository roleDeptLinkEntityRepository;
+
+    @Resource
+    private CacheManager cacheManager;
 
     /**
      * 解析指定账号在目标字段配置下的数据权限上下文。
@@ -93,34 +108,34 @@ public class DataScopeResolver {
         }
 
         Set<String> allowedDeptCodes = new LinkedHashSet<>();
+        boolean needActiveDepts = !customRoleCodes.isEmpty() || needDept || needDeptAndChild;
+        List<DeptEntity> activeDepts = needActiveDepts ? loadActiveDepts() : Collections.emptyList();
+        Set<String> activeDeptCodeSet = extractActiveDeptCodes(activeDepts);
 
-        // 1. 聚合所有 CUSTOM 角色的自定义部门
+        // 1. 聚合所有 CUSTOM 角色的自定义部门（过滤已停用或已删除部门）
         if (!customRoleCodes.isEmpty()) {
             List<String> customDeptCodes = roleDeptLinkEntityRepository
                     .findDistinctDeptCodesByRoleCodeInAndDeleted(customRoleCodes, GlobalConst.NOT);
             if (!CollectionUtils.isEmpty(customDeptCodes)) {
-                allowedDeptCodes.addAll(customDeptCodes);
+                for (String deptCode : customDeptCodes) {
+                    if (StringUtils.isNotBlank(deptCode) && activeDeptCodeSet.contains(deptCode)) {
+                        allowedDeptCodes.add(deptCode);
+                    }
+                }
             }
         }
 
-        // 2. 聚合本部门或本部门及以下
+        // 2. 聚合本部门或本部门及以下（基于内存父子索引展开子孙部门，避免 N+1 查询）
         if (needDept || needDeptAndChild) {
             Set<String> userDeptCodes = resolveAccountDeptCodes(account);
-            allowedDeptCodes.addAll(userDeptCodes);
-
-            if (needDeptAndChild) {
-                for (String deptCode : userDeptCodes) {
-                    // ancestors 格式为 "0," 或 "0,dept-root,"，使用 ",deptCode," 避免前缀误匹配
-                    List<DeptEntity> descendants = deptEntityRepository
-                            .findAllByAncestorsContainingAndDeleted("," + deptCode + ",", GlobalConst.NOT);
-                    if (!CollectionUtils.isEmpty(descendants)) {
-                        for (DeptEntity descendant : descendants) {
-                            if (StringUtils.isNotBlank(descendant.getCode())) {
-                                allowedDeptCodes.add(descendant.getCode());
-                            }
-                        }
-                    }
+            for (String deptCode : userDeptCodes) {
+                if (activeDeptCodeSet.contains(deptCode)) {
+                    allowedDeptCodes.add(deptCode);
                 }
+            }
+
+            if (needDeptAndChild && !userDeptCodes.isEmpty()) {
+                expandDescendantsInMemory(userDeptCodes, activeDepts, activeDeptCodeSet, allowedDeptCodes);
             }
         }
 
@@ -132,6 +147,84 @@ public class DataScopeResolver {
         context.setDeptField(deptField);
         context.setUserField(userField);
         return context;
+    }
+
+    /**
+     * 一次性加载未删除且启用的部门列表，优先复用 {@code deptTree} 缓存。
+     *
+     * @return 启用且未删除的部门列表
+     */
+    @SuppressWarnings("unchecked")
+    private List<DeptEntity> loadActiveDepts() {
+        Cache cache = cacheManager != null ? cacheManager.getCache(CacheConfiguration.CACHE_DEPT_TREE) : null;
+        if (cache != null) {
+            List<DeptEntity> cached = cache.get(CACHE_KEY_ACTIVE_DEPTS, List.class);
+            if (cached != null) {
+                return cached;
+            }
+        }
+        List<DeptEntity> activeDepts = deptEntityRepository.findAllByStatusAndDeleted(
+                GlobalConst.DATA_STATUS_ENABLE, GlobalConst.NOT);
+        List<DeptEntity> safeList = activeDepts == null ? Collections.emptyList() : activeDepts;
+        if (cache != null) {
+            cache.put(CACHE_KEY_ACTIVE_DEPTS, safeList);
+        }
+        return safeList;
+    }
+
+    private Set<String> extractActiveDeptCodes(List<DeptEntity> activeDepts) {
+        if (CollectionUtils.isEmpty(activeDepts)) {
+            return Collections.emptySet();
+        }
+        Set<String> codeSet = new HashSet<>(activeDepts.size() * 2);
+        for (DeptEntity dept : activeDepts) {
+            if (dept != null && StringUtils.isNotBlank(dept.getCode())) {
+                codeSet.add(dept.getCode());
+            }
+        }
+        return codeSet;
+    }
+
+    /**
+     * 在内存中构建父子索引并通过 BFS 展开全部启用态子孙部门。
+     */
+    private void expandDescendantsInMemory(Set<String> seedDeptCodes,
+                                           List<DeptEntity> activeDepts,
+                                           Set<String> activeDeptCodeSet,
+                                           Set<String> targetDeptCodes) {
+        if (CollectionUtils.isEmpty(activeDepts)) {
+            return;
+        }
+        Map<String, List<String>> childrenIndex = new HashMap<>();
+        for (DeptEntity dept : activeDepts) {
+            if (dept != null && StringUtils.isNotBlank(dept.getParentCode()) && StringUtils.isNotBlank(dept.getCode())) {
+                childrenIndex.computeIfAbsent(dept.getParentCode(), k -> new ArrayList<>()).add(dept.getCode());
+            }
+        }
+
+        Queue<String> queue = new ArrayDeque<>();
+        Set<String> visited = new HashSet<>();
+        for (String seed : seedDeptCodes) {
+            if (StringUtils.isNotBlank(seed) && visited.add(seed)) {
+                queue.offer(seed);
+            }
+        }
+
+        while (!queue.isEmpty()) {
+            String current = queue.poll();
+            List<String> children = childrenIndex.get(current);
+            if (CollectionUtils.isEmpty(children)) {
+                continue;
+            }
+            for (String childCode : children) {
+                if (activeDeptCodeSet.contains(childCode)) {
+                    targetDeptCodes.add(childCode);
+                }
+                if (visited.add(childCode)) {
+                    queue.offer(childCode);
+                }
+            }
+        }
     }
 
     /**

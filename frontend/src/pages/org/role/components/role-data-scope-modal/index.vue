@@ -6,6 +6,7 @@ import { queryDeptTree } from '~@/api/org/dept'
 import { DATA_SCOPE_OPTIONS, queryRoleDataScope, updateRoleDataScope } from '~@/api/org/role'
 
 const emit = defineEmits<(e: 'ok') => void>()
+const { hasAccess } = useAccess()
 
 const visible = ref(false)
 const loading = ref(false)
@@ -135,6 +136,7 @@ defineExpose({ open })
     v-model:open="visible"
     title="分配数据权限"
     :confirm-loading="confirmLoading"
+    :footer="hasAccess('101-04-11') ? undefined : null"
     width="560px"
     @ok="handleOk"
     @cancel="close"

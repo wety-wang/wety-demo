@@ -3,6 +3,7 @@ package com.wety.demo.core.aop;
 import com.wety.demo.common.constant.GlobalConst;
 import com.wety.demo.common.constant.SymbolConst;
 import com.wety.demo.common.entity.AccountEntity;
+import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.annotation.OperationLog;
 import com.wety.demo.core.annotation.Permission;
 import com.wety.demo.core.misc.AppThreadLocal;
@@ -48,6 +49,13 @@ public class UserOperationLogAop implements ApplicationContextAware {
     private ApplicationContext applicationContext;
 
     private static final String BEAN = "BEAN";
+
+    /** QueryString 中需要脱敏的敏感参数名关键词（小写匹配）。 */
+    private static final Set<String> SENSITIVE_QUERY_KEYS = Set.of(
+            "password", "pwd", "pass", "oldpassword", "newpassword", "currentpassword",
+            "token", "accesstoken", "refreshtoken", "authorization",
+            "sign", "signature", "secret", "secretkey", "appsecret", "apikey"
+    );
 
     /**
      * 复用 SpEL 解析器，避免每次创建造成性能开销
@@ -97,15 +105,18 @@ public class UserOperationLogAop implements ApplicationContextAware {
                 if (attrs != null) {
                     HttpServletRequest req = attrs.getRequest();
                     operationLogAddDTO.setPath(req.getRequestURI());
-                    // 采集更多请求元数据：HTTP方法、Query字符串、UA、Referer、请求ID
+                    // 采集更多请求元数据：HTTP方法、脱敏Query字符串、UA、Referer、请求ID
                     operationLogAddDTO.setHttpMethod(req.getMethod());
-                    operationLogAddDTO.setQueryString(StringUtils.defaultString(req.getQueryString(), ""));
+                    operationLogAddDTO.setQueryString(sanitizeQueryString(req.getQueryString()));
                     operationLogAddDTO.setUserAgent(StringUtils.defaultString(req.getHeader("User-Agent"), ""));
                     operationLogAddDTO.setReferer(StringUtils.defaultString(req.getHeader("Referer"), ""));
-                    // 优先使用客户端传入的 X-Request-Id，如果没有则生成一个
-                    String requestId = req.getHeader("X-Request-Id");
+                    // 优先复用全链路 traceId，其次取客户端 X-Request-Id，最后生成 16 位短 ID
+                    String requestId = AppThreadLocal.getInstance().getTraceId();
                     if (StringUtils.isBlank(requestId)) {
-                        requestId = UUID.randomUUID().toString();
+                        requestId = req.getHeader("X-Request-Id");
+                    }
+                    if (StringUtils.isBlank(requestId)) {
+                        requestId = UUIDGenerator.generatorUUID();
                     }
                     operationLogAddDTO.setRequestId(requestId);
                 } else {
@@ -114,7 +125,7 @@ public class UserOperationLogAop implements ApplicationContextAware {
                     operationLogAddDTO.setQueryString("");
                     operationLogAddDTO.setUserAgent("");
                     operationLogAddDTO.setReferer("");
-                    operationLogAddDTO.setRequestId("");
+                    operationLogAddDTO.setRequestId(StringUtils.defaultString(AppThreadLocal.getInstance().getTraceId(), ""));
                 }
 
                 AccountEntity currentAccount = AppThreadLocal.getInstance().getCurrentAccount();
@@ -141,7 +152,7 @@ public class UserOperationLogAop implements ApplicationContextAware {
                 }
                 operationLogAddDTO.setDescription(description);
                 operationLogAddDTO.setDurationMs(System.currentTimeMillis() - beginTime);
-                operationLogService.addOperationLog(operationLogAddDTO);
+                operationLogService.addOperationLogAsync(operationLogAddDTO);
             } catch (Exception e) {
                 logger.error("用户操作日志插入失败", e);
             }
@@ -334,6 +345,48 @@ public class UserOperationLogAop implements ApplicationContextAware {
         return BEAN + SymbolConst.UNDERLINE + i;
     }
 
+    /**
+     * 对 QueryString 中的敏感参数（password、token、sign、secret 等）进行值脱敏。
+     *
+     * @param rawQueryString 原始查询字符串
+     * @return 脱敏后的查询字符串
+     */
+    static String sanitizeQueryString(String rawQueryString) {
+        if (StringUtils.isBlank(rawQueryString)) {
+            return "";
+        }
+        String[] pairs = rawQueryString.split("&", -1);
+        StringBuilder sb = new StringBuilder(rawQueryString.length());
+        for (int i = 0; i < pairs.length; i++) {
+            if (i > 0) {
+                sb.append('&');
+            }
+            String pair = pairs[i];
+            int eqIdx = pair.indexOf('=');
+            if (eqIdx <= 0) {
+                sb.append(pair);
+                continue;
+            }
+            String key = pair.substring(0, eqIdx);
+            if (isSensitiveParamKey(key)) {
+                sb.append(key).append("=***");
+            } else {
+                sb.append(pair);
+            }
+        }
+        return sb.toString();
+    }
+
+    private static boolean isSensitiveParamKey(String key) {
+        String lower = key.trim().toLowerCase(Locale.ROOT);
+        if (SENSITIVE_QUERY_KEYS.contains(lower)) {
+            return true;
+        }
+        return lower.contains("password")
+                || lower.contains("token")
+                || lower.contains("secret")
+                || lower.equals("sign");
+    }
 
     @Override
     public void setApplicationContext(ApplicationContext applicationContext) throws BeansException {

@@ -9,13 +9,13 @@ import com.wety.demo.module.auditlog.util.LogDescriptionBuilder;
 import com.wety.demo.module.auditlog.vo.LoginLogInfoVO;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.Operation;
+import jakarta.annotation.Resource;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
-
-import jakarta.annotation.Resource;
 
 /**
  * 登录日志
@@ -23,7 +23,7 @@ import jakarta.annotation.Resource;
  * @author wety
  */
 @RestController
-@RequestMapping("/bac/log/loginLog")
+@RequestMapping(value = "/bac/log/loginLog")
 @Tag(name = "102-01-00 审计日志-登录日志")
 @Permission(code = "102-00-00", name = "审计日志", order = 102)
 @Permission(code = "102-01-00", parentCode = "102-00-00", name = "登录日志", order = 1)
@@ -41,10 +41,10 @@ public class LoginLogController {
             findMethodNames = {"desc=buildListPageableDesc(#dto)"},
             descriptionTemplate = "#desc"
     )
-    @RequestMapping(value = "/listPageable", method = RequestMethod.POST)
+    @PostMapping(value = "/listPageable")
     @Operation(summary = "列表页")
     @Permission(code = "102-01-01", parentCode = "102-01-00", name = "查看列表", leafNode = GlobalConst.YES, order = 1)
-    public Page<LoginLogInfoVO> listPageable(@RequestBody LoginLogPageQueryDTO queryDTO){
+    public Page<LoginLogInfoVO> listPageable(@Valid @RequestBody LoginLogPageQueryDTO queryDTO) {
         return loginLogService.listLoginLogPageable(queryDTO);
     }
 

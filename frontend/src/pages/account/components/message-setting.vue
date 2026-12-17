@@ -21,7 +21,7 @@ const data = reactive<DataItem[]>([
             :description="item.desc"
           >
             <template #title>
-              <a href="https://www.antdv.com/">{{ item.title }}</a>
+              <span class="font-medium">{{ item.title }}</span>
             </template>
           </a-list-item-meta>
           <template #actions>

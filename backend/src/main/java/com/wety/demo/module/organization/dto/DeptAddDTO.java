@@ -1,6 +1,8 @@
 package com.wety.demo.module.organization.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 /**
  * 新增部门参数。
@@ -9,10 +11,14 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public class DeptAddDTO {
 
     /** 父部门业务编码（不可为空，且父部门必须存在且未删除）。 */
+    @NotBlank(message = "父部门编码不能为空")
+    @Size(max = 40, message = "父部门编码长度不能超过40")
     @Schema(description = "父部门编码", requiredMode = Schema.RequiredMode.REQUIRED)
     private String parentCode;
 
     /** 部门名称（同父级下不可重名，最大 100 字符）。 */
+    @NotBlank(message = "部门名称不能为空")
+    @Size(max = 100, message = "部门名称长度不能超过100")
     @Schema(description = "部门名称", requiredMode = Schema.RequiredMode.REQUIRED)
     private String name;
 
@@ -21,14 +27,17 @@ public class DeptAddDTO {
     private Integer sortOrder;
 
     /** 部门负责人账号编码。 */
+    @Size(max = 40, message = "负责人账号编码长度不能超过40")
     @Schema(description = "部门负责人账号编码")
     private String leaderAccountCode;
 
     /** 联系电话。 */
+    @Size(max = 32, message = "联系电话长度不能超过32")
     @Schema(description = "联系电话")
     private String phone;
 
     /** 联系邮箱。 */
+    @Size(max = 100, message = "联系邮箱长度不能超过100")
     @Schema(description = "联系邮箱")
     private String email;
 

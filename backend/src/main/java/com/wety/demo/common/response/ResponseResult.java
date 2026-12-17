@@ -29,6 +29,11 @@ public class ResponseResult {
      */
     private Long duration;
 
+    /**
+     * 全链路追踪 ID
+     */
+    private String traceId;
+
     public String getCode() {
         return code;
     }
@@ -61,6 +66,14 @@ public class ResponseResult {
         this.duration = duration;
     }
 
+    public String getTraceId() {
+        return traceId;
+    }
+
+    public void setTraceId(String traceId) {
+        this.traceId = traceId;
+    }
+
     @Override
     public String toString() {
         return "ResponseResult{"+
@@ -68,6 +81,7 @@ public class ResponseResult {
                 ", message='"+message+'\''+
                 ", data="+data+
                 ", duration="+duration+
+                ", traceId='"+traceId+'\''+
                 '}';
     }
 }

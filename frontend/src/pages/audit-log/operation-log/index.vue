@@ -24,15 +24,16 @@ const OperationResultMap: Record<any, { label: string, value: string, color: str
 }
 
 const columns: TableColumnType<OperationLogInfoVO>[] = [
-  { title: '序号', dataIndex: 'index', width: 80, customRender: ({ index }) => h('span', null, { default: () => index + 1 }) },
-  { title: '模块', dataIndex: 'modelName', width: 120, key: 'modelName' },
-  { title: '操作人', dataIndex: 'accountCode', width: 180, key: 'accountCode', customRender: ({ record }) => h('span', null, { default: () => `${record.accountName}(${record.accountLoginName})` }) },
-  { title: '所属部门', dataIndex: 'deptName', width: 140, key: 'deptName', customRender: ({ text }) => text || '-' },
-  { title: '客户端IP', dataIndex: 'clientIp', width: 120, key: 'clientIp' },
+  { title: '序号', dataIndex: 'index', width: 65, align: 'center', customRender: ({ index }) => h('span', null, { default: () => index + 1 }) },
+  { title: '模块', dataIndex: 'modelName', width: 110, key: 'modelName' },
+  { title: '操作人', dataIndex: 'accountCode', width: 150, key: 'accountCode', ellipsis: { showTitle: true }, customRender: ({ record }) => h('span', null, { default: () => `${record.accountName}(${record.accountLoginName})` }) },
+  { title: '所属部门', dataIndex: 'deptName', width: 120, key: 'deptName', ellipsis: { showTitle: true }, customRender: ({ text }) => text || '-' },
+  { title: '客户端IP', dataIndex: 'clientIp', width: 125, key: 'clientIp' },
   {
     title: '操作类型',
     dataIndex: 'operationType',
-    width: 100,
+    width: 90,
+    align: 'center',
     key: 'operationType',
     customRender: ({ text }) => {
       const meta = OperationTypeMap[text] ?? { label: String(text ?? ''), color: 'default' }
@@ -42,22 +43,23 @@ const columns: TableColumnType<OperationLogInfoVO>[] = [
   {
     title: '操作时间',
     dataIndex: 'operationTime',
-    width: 180,
+    width: 165,
     key: 'operationTime',
     customRender: ({ text }) => (text ? dayjs(text).format('YYYY-MM-DD HH:mm:ss') : ''),
   },
   {
     title: '操作结果',
     dataIndex: 'result',
-    width: 100,
+    width: 90,
+    align: 'center',
     key: 'result',
     customRender: ({ text }) => {
       const meta = OperationResultMap[text] ?? { label: String(text ?? ''), color: 'default' }
       return h(Tag, { color: meta.color }, { default: () => meta.label })
     },
   },
-  { title: '描述', dataIndex: 'description', width: 520, key: 'description' },
-  { title: '耗时(ms)', dataIndex: 'durationMs', width: 100, key: 'durationMs' },
+  { title: '描述', dataIndex: 'description', width: 260, ellipsis: { showTitle: true }, key: 'description' },
+  { title: '耗时(ms)', dataIndex: 'durationMs', width: 90, align: 'center', key: 'durationMs' },
 ]
 
 const formSchema = ref<FormItemSchema[]>([
@@ -128,7 +130,7 @@ onMounted(async () => {
       :form-schema="formSchema"
       :query-api="async (params) => await listOperationLogPageable(params)"
       :table-props="{
-        scroll: { x: 1500 },
+        scroll: { x: 'max-content' },
         bordered: true,
       }"
     />

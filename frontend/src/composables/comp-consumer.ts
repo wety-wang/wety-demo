@@ -1,37 +1,20 @@
 import type { VNode } from 'vue'
-import { createVNode } from 'vue'
-
-const compMap = new Map<string, VNode>()
+import type { RouteLocationNormalizedLoaded } from 'vue-router'
 
 export function useCompConsumer() {
-  const route = useRoute()
-  const getComp = (component: VNode): VNode => {
-    // 判断当前是否包含name，如果不包含name，那就直接处理掉name
-    if (!route.name)
+  const currentRoute = useRoute()
+
+  const getComp = (component: VNode, targetRoute?: RouteLocationNormalizedLoaded): VNode => {
+    const routeName = (targetRoute?.name ?? currentRoute.name) as string | undefined
+    if (!component || !routeName)
       return component
 
-    // 获取当前组件的name
-    // @ts-expect-error this is obj
-    const compName = component?.type?.name
-    const routeName = route.name as string
-    if (compMap.has(routeName))
-      return compMap.get(routeName) as VNode
+    // 直接在组件定义上同步路由 name 供 KeepAlive :include 匹配，避免复用已挂载的旧 VNode 实例
+    const compType = component.type as Record<string, any> | undefined
+    if (compType && typeof compType === 'object' && compType.name !== routeName)
+      compType.name = routeName
 
-    // 不存在的情况下，就需要进行组织
-    const node = component
-    if (compName && compName === routeName) {
-      compMap.set(routeName, node)
-      return node
-    }
-
-    const Comp = createVNode(node)
-    if (!Comp.type)
-      Comp.type = {}
-
-    // @ts-expect-error this is obj
-    Comp.type.name = routeName
-    compMap.set(routeName, Comp)
-    return Comp
+    return component
   }
 
   return {

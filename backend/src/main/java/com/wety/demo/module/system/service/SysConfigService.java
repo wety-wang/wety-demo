@@ -1,0 +1,375 @@
+package com.wety.demo.module.system.service;
+
+import com.wety.demo.common.constant.GlobalConst;
+import com.wety.demo.common.entity.AccountEntity;
+import com.wety.demo.common.entity.SysConfigEntity;
+import com.wety.demo.common.entity.SysConfigEntityRepository;
+import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.common.util.UUIDGenerator;
+import com.wety.demo.core.config.CacheConfiguration;
+import com.wety.demo.core.misc.AppThreadLocal;
+import com.wety.demo.module.system.constant.SysConfigTypeEnum;
+import com.wety.demo.module.system.dto.SysConfigAddDTO;
+import com.wety.demo.module.system.dto.SysConfigPageQueryDTO;
+import com.wety.demo.module.system.dto.SysConfigUpdateDTO;
+import com.wety.demo.module.system.vo.SysConfigVO;
+import jakarta.annotation.Resource;
+import org.apache.commons.lang3.StringUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * 系统参数配置管理服务。
+ *
+ * <p>负责系统参数的分页查询、键名读取缓存、新增、修改与软删除（保护系统内置参数）。</p>
+ */
+@Service
+@Transactional(readOnly = true)
+public class SysConfigService {
+
+    private static final Logger log = LoggerFactory.getLogger(SysConfigService.class);
+
+    /** 系统名称参数键名。 */
+    public static final String KEY_SITE_NAME = "sys.site.name";
+
+    /** 登录验证码开关参数键名。 */
+    public static final String KEY_LOGIN_CAPTCHA_ENABLED = "sys.login.captcha.enabled";
+
+    /** 用户密码最小长度参数键名。 */
+    public static final String KEY_PASSWORD_MIN_LENGTH = "sys.password.minLength";
+
+    /** 非内置参数标识。 */
+    private static final Integer BUILT_IN_NO = GlobalConst.NOT;
+
+    /** 系统内置参数标识。 */
+    private static final Integer BUILT_IN_YES = GlobalConst.YESI;
+
+    /** 系统参数分页查询允许排序的字段白名单。 */
+    private static final Set<String> ALLOWED_SORT_COLUMNS = Set.of(
+            "id", "configKey", "configName", "configType", "builtIn", "createTime", "updateTime"
+    );
+
+    @Resource
+    private SysConfigEntityRepository sysConfigEntityRepository;
+
+    @Resource
+    private CacheManager cacheManager;
+
+    /**
+     * 分页查询系统参数。
+     *
+     * @param queryDTO 查询参数
+     * @return 系统参数分页结果
+     */
+    public Page<SysConfigVO> listPageable(SysConfigPageQueryDTO queryDTO) {
+        queryDTO.setConfigKey(StringUtils.trimToNull(queryDTO.getConfigKey()));
+        queryDTO.setConfigName(StringUtils.trimToNull(queryDTO.getConfigName()));
+        queryDTO.setConfigType(StringUtils.trimToNull(queryDTO.getConfigType()));
+        // 强制过滤软删除数据，防止外部篡改
+        queryDTO.setDeleted(GlobalConst.NOT);
+        Pageable pageable = queryDTO.getPageableWithDefault(
+                ALLOWED_SORT_COLUMNS,
+                new Sort.Order(Sort.Direction.DESC, GlobalConst.SORT_CREATE_TIME),
+                new Sort.Order(Sort.Direction.DESC, "id")
+        );
+        return sysConfigEntityRepository.findAll(queryDTO, pageable).map(SysConfigVO::new);
+    }
+
+    /**
+     * 新增系统参数。
+     *
+     * @param addDTO 新增参数请求
+     */
+    @Transactional(rollbackFor = Exception.class)
+    @CacheEvict(cacheNames = CacheConfiguration.CACHE_SYS_CONFIG, allEntries = true)
+    public void add(SysConfigAddDTO addDTO) {
+        if (addDTO == null || StringUtils.isBlank(addDTO.getConfigKey())) {
+            throw new CustomException("参数键名不能为空");
+        }
+        if (StringUtils.isBlank(addDTO.getConfigName())) {
+            throw new CustomException("参数名称不能为空");
+        }
+        if (addDTO.getConfigValue() == null) {
+            throw new CustomException("参数键值不能为空");
+        }
+        String configKey = addDTO.getConfigKey().trim();
+        String configName = addDTO.getConfigName().trim();
+        String configValue = addDTO.getConfigValue();
+        validateLength(configKey, 100, "参数键名长度不能超过100");
+        validateLength(configName, 100, "参数名称长度不能超过100");
+        validateLength(configValue, 2000, "参数键值长度不能超过2000");
+
+        if (sysConfigEntityRepository.existsByConfigKeyAndDeleted(configKey, GlobalConst.NOT)) {
+            throw new CustomException("参数键名已存在");
+        }
+
+        SysConfigTypeEnum typeEnum = SysConfigTypeEnum.resolve(addDTO.getConfigType());
+        if (typeEnum == null) {
+            throw new CustomException("不支持的参数类型，仅支持 STRING/NUMBER/BOOLEAN/JSON");
+        }
+        Integer builtIn = normalizeBuiltIn(addDTO.getBuiltIn(), BUILT_IN_NO);
+        String currentUserCode = getCurrentAccountCode();
+        LocalDateTime now = LocalDateTime.now();
+
+        SysConfigEntity entity = new SysConfigEntity();
+        entity.setCode(UUIDGenerator.generatorUUID());
+        entity.setConfigKey(configKey);
+        entity.setConfigName(configName);
+        entity.setConfigValue(configValue);
+        entity.setConfigType(typeEnum.getCode());
+        entity.setBuiltIn(builtIn);
+        entity.setRemark(StringUtils.trimToNull(addDTO.getRemark()));
+        entity.setCreateUser(currentUserCode);
+        entity.setUpdateUser(currentUserCode);
+        entity.setCreateTime(now);
+        entity.setUpdateTime(now);
+        entity.setDeleted(GlobalConst.NOT);
+
+        sysConfigEntityRepository.save(entity);
+        log.info("新增系统参数成功，code: {}, configKey: {}", entity.getCode(), configKey);
+    }
+
+    /**
+     * 修改系统参数。
+     *
+     * @param updateDTO 修改参数请求
+     */
+    @Transactional(rollbackFor = Exception.class)
+    @CacheEvict(cacheNames = CacheConfiguration.CACHE_SYS_CONFIG, allEntries = true)
+    public void update(SysConfigUpdateDTO updateDTO) {
+        if (updateDTO == null || StringUtils.isBlank(updateDTO.getCode())) {
+            throw new CustomException("参数业务编码不能为空");
+        }
+        if (StringUtils.isBlank(updateDTO.getConfigKey())) {
+            throw new CustomException("参数键名不能为空");
+        }
+        if (StringUtils.isBlank(updateDTO.getConfigName())) {
+            throw new CustomException("参数名称不能为空");
+        }
+        if (updateDTO.getConfigValue() == null) {
+            throw new CustomException("参数键值不能为空");
+        }
+        String code = updateDTO.getCode().trim();
+        String configKey = updateDTO.getConfigKey().trim();
+        String configName = updateDTO.getConfigName().trim();
+        String configValue = updateDTO.getConfigValue();
+        validateLength(configKey, 100, "参数键名长度不能超过100");
+        validateLength(configName, 100, "参数名称长度不能超过100");
+        validateLength(configValue, 2000, "参数键值长度不能超过2000");
+
+        SysConfigEntity entity = getUndeletedConfig(code);
+        if (sysConfigEntityRepository.existsByConfigKeyAndDeletedAndCodeNot(configKey, GlobalConst.NOT, code)) {
+            throw new CustomException("参数键名已存在");
+        }
+
+        if (StringUtils.isNotBlank(updateDTO.getConfigType())) {
+            SysConfigTypeEnum typeEnum = SysConfigTypeEnum.resolve(updateDTO.getConfigType());
+            if (typeEnum == null) {
+                throw new CustomException("不支持的参数类型，仅支持 STRING/NUMBER/BOOLEAN/JSON");
+            }
+            entity.setConfigType(typeEnum.getCode());
+        }
+
+        if (updateDTO.getBuiltIn() != null) {
+            Integer targetBuiltIn = normalizeBuiltIn(updateDTO.getBuiltIn(), entity.getBuiltIn());
+            // 防止通过修改内置标识绕过内置参数删除保护
+            if (BUILT_IN_YES.equals(entity.getBuiltIn()) && !BUILT_IN_YES.equals(targetBuiltIn)) {
+                throw new CustomException("系统内置参数不允许取消内置标识");
+            }
+            entity.setBuiltIn(targetBuiltIn);
+        }
+
+        entity.setConfigKey(configKey);
+        entity.setConfigName(configName);
+        entity.setConfigValue(configValue);
+        entity.setRemark(StringUtils.trimToNull(updateDTO.getRemark()));
+        entity.setUpdateUser(getCurrentAccountCode());
+        entity.setUpdateTime(LocalDateTime.now());
+
+        sysConfigEntityRepository.save(entity);
+        log.info("修改系统参数成功，code: {}, configKey: {}", code, configKey);
+    }
+
+    /**
+     * 软删除系统参数；系统内置参数（{@code builtIn == 1}）禁止删除。
+     *
+     * @param code 参数业务编码
+     */
+    @Transactional(rollbackFor = Exception.class)
+    @CacheEvict(cacheNames = CacheConfiguration.CACHE_SYS_CONFIG, allEntries = true)
+    public void delete(String code) {
+        if (StringUtils.isBlank(code)) {
+            throw new CustomException("参数业务编码不能为空");
+        }
+        SysConfigEntity entity = getUndeletedConfig(code.trim());
+        if (BUILT_IN_YES.equals(entity.getBuiltIn())) {
+            throw new CustomException("系统内置参数禁止删除");
+        }
+
+        entity.setDeleted(GlobalConst.YESI);
+        entity.setUpdateUser(getCurrentAccountCode());
+        entity.setUpdateTime(LocalDateTime.now());
+        sysConfigEntityRepository.save(entity);
+        log.info("删除系统参数成功，code: {}, configKey: {}", entity.getCode(), entity.getConfigKey());
+    }
+
+    /**
+     * 按参数键名查询系统参数并启用缓存。
+     *
+     * @param configKey 参数键名
+     * @return 系统参数信息
+     */
+    @Cacheable(cacheNames = CacheConfiguration.CACHE_SYS_CONFIG, key = "#configKey")
+    public SysConfigVO getByKey(String configKey) {
+        if (StringUtils.isBlank(configKey)) {
+            throw new CustomException("参数键名不能为空");
+        }
+        SysConfigEntity entity = sysConfigEntityRepository
+                .findByConfigKeyAndDeleted(configKey.trim(), GlobalConst.NOT)
+                .orElseThrow(() -> new CustomException("系统参数不存在或已删除"));
+        return new SysConfigVO(entity);
+    }
+
+    /**
+     * 安全读取字符串类型系统参数（优先读 {@code sysConfig} 缓存，未命中时查库并回填缓存；
+     * 查不到或发生异常时返回默认值，绝不阻断业务主流程）。
+     *
+     * @param configKey    参数键名
+     * @param defaultValue 默认值
+     * @return 参数值或默认值
+     */
+    public String getStringValue(String configKey, String defaultValue) {
+        if (StringUtils.isBlank(configKey)) {
+            return defaultValue;
+        }
+        String normalizedKey = configKey.trim();
+        try {
+            Cache cache = cacheManager != null ? cacheManager.getCache(CacheConfiguration.CACHE_SYS_CONFIG) : null;
+            if (cache != null) {
+                SysConfigVO cached = cache.get(normalizedKey, SysConfigVO.class);
+                if (cached != null) {
+                    return cached.getConfigValue() != null ? cached.getConfigValue() : defaultValue;
+                }
+            }
+            if (sysConfigEntityRepository == null) {
+                return defaultValue;
+            }
+            Optional<SysConfigEntity> entityOptional = sysConfigEntityRepository
+                    .findByConfigKeyAndDeleted(normalizedKey, GlobalConst.NOT);
+            if (entityOptional.isEmpty()) {
+                return defaultValue;
+            }
+            SysConfigEntity entity = entityOptional.get();
+            if (cache != null) {
+                cache.put(normalizedKey, new SysConfigVO(entity));
+            }
+            return entity.getConfigValue() != null ? entity.getConfigValue() : defaultValue;
+        } catch (Exception ex) {
+            log.warn("读取系统参数失败，将使用默认值，configKey: {}", normalizedKey, ex);
+            return defaultValue;
+        }
+    }
+
+    /**
+     * 安全读取布尔类型系统参数，查不到或格式非法时返回默认值。
+     *
+     * @param configKey    参数键名
+     * @param defaultValue 默认值
+     * @return 参数布尔值
+     */
+    public boolean getBooleanValue(String configKey, boolean defaultValue) {
+        String raw = getStringValue(configKey, null);
+        if (StringUtils.isBlank(raw)) {
+            return defaultValue;
+        }
+        String normalized = raw.trim().toLowerCase(Locale.ROOT);
+        if ("true".equals(normalized) || "1".equals(normalized) || "yes".equals(normalized)
+                || "y".equals(normalized) || "on".equals(normalized)) {
+            return true;
+        }
+        if ("false".equals(normalized) || "0".equals(normalized) || "no".equals(normalized)
+                || "n".equals(normalized) || "off".equals(normalized)) {
+            return false;
+        }
+        log.warn("系统参数布尔值格式非法，将使用默认值，configKey: {}, configValue: {}", configKey, raw);
+        return defaultValue;
+    }
+
+    /**
+     * 安全读取整数类型系统参数并钳位在 {@code [min, max]} 区间内，查不到或格式非法时返回默认值。
+     *
+     * @param configKey    参数键名
+     * @param defaultValue 默认值
+     * @param min          允许最小值
+     * @param max          允许最大值
+     * @return 合法区间内的整数值
+     */
+    public int getIntValue(String configKey, int defaultValue, int min, int max) {
+        int lower = Math.min(min, max);
+        int upper = Math.max(min, max);
+        int safeDefault = Math.max(lower, Math.min(upper, defaultValue));
+        String raw = getStringValue(configKey, null);
+        if (StringUtils.isBlank(raw)) {
+            return safeDefault;
+        }
+        try {
+            int parsed = Integer.parseInt(raw.trim());
+            return Math.max(lower, Math.min(upper, parsed));
+        } catch (NumberFormatException ex) {
+            log.warn("系统参数整数格式非法，将使用默认值，configKey: {}, configValue: {}", configKey, raw);
+            return safeDefault;
+        }
+    }
+
+    /**
+     * 查询未删除的系统参数实体，不存在时抛出业务异常。
+     */
+    private SysConfigEntity getUndeletedConfig(String code) {
+        return sysConfigEntityRepository.findByCodeAndDeleted(code, GlobalConst.NOT)
+                .orElseThrow(() -> new CustomException("系统参数不存在或已删除"));
+    }
+
+    /**
+     * 校验字符串长度上限。
+     */
+    private void validateLength(String value, int maxLength, String errorMessage) {
+        if (value != null && value.length() > maxLength) {
+            throw new CustomException(errorMessage);
+        }
+    }
+
+    /**
+     * 校验并规范化内置标识（仅允许 0 或 1）。
+     */
+    private Integer normalizeBuiltIn(Integer builtIn, Integer defaultValue) {
+        if (builtIn == null) {
+            return defaultValue;
+        }
+        if (!BUILT_IN_YES.equals(builtIn) && !BUILT_IN_NO.equals(builtIn)) {
+            throw new CustomException("非法的内置标识值，仅支持 0（否）或 1（是）");
+        }
+        return builtIn;
+    }
+
+    /**
+     * 获取当前登录账号编码。
+     */
+    private String getCurrentAccountCode() {
+        AccountEntity currentAccount = AppThreadLocal.getInstance().getCurrentAccount();
+        return currentAccount != null ? currentAccount.getCode() : null;
+    }
+}

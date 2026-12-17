@@ -41,7 +41,7 @@ function handleSwitch({ key }: any, current: string) {
   else if (key === 'closeOther')
     multiTabStore.closeOther(current)
   else if (key === 'refresh')
-    multiTabStore.refresh(activeKey.value)
+    multiTabStore.refresh(current || activeKey.value)
 }
 
 const isCurrentDisabled = computed(() => {
@@ -148,7 +148,7 @@ onUnmounted(() => {
                 <!-- 关闭其他 -->
                 关闭其他
               </a-menu-item>
-              <a-menu-item key="refresh" :disabled="!isCurrentDisabled">
+              <a-menu-item key="refresh" :disabled="activeKey !== item.fullPath">
                 <!-- 刷新当前 -->
                 刷新当前
               </a-menu-item>

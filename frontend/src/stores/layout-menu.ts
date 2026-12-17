@@ -18,18 +18,17 @@ export const useLayoutMenu = defineStore('layout-menu', () => {
   const menuDataMap = reactive(new Map<string, MenuDataItem>())
   const selectedKeys = ref<string[]>([])
   const openKeys = ref<string[]>([])
-  const changeMenu = () => {
-    const route = router.currentRoute.value
-    const path = route.meta?.originPath ?? route.path
+  const changeMenu = (targetRoute = router.currentRoute.value) => {
+    const path = (targetRoute.meta?.originPath as string | undefined) ?? targetRoute.path
+    if (!path || path.startsWith('/redirect'))
+      return
+
     if (menuDataMap.has(path)) {
       const menu = menuDataMap.get(path)
-      // openKeys.value = []
-      selectedKeys.value = []
       if (menu) {
-        if (menu.parentKeys && menu.parentKeys.length)
-          selectedKeys.value = menu.parentKeys
-        else
-          selectedKeys.value = [menu.path]
+        selectedKeys.value = menu.parentKeys && menu.parentKeys.length
+          ? [menu.parentKeys[0]]
+          : [menu.path]
       }
       // 设置openkeys
       if (menu?.matched) {
@@ -42,6 +41,7 @@ export const useLayoutMenu = defineStore('layout-menu', () => {
     }
   }
   watch(() => userStore.menuData, (val) => {
+    menuDataMap.clear()
     toMapMenuData(val, menuDataMap)
     changeMenu()
   }, { immediate: true, flush: 'post' })
@@ -75,9 +75,11 @@ export const useLayoutMenu = defineStore('layout-menu', () => {
 
   const handleSelectedKeys = (val: string[]) => {
     // 如果点击的是外部的菜单，那么我们就不需要设置成为激活的状态
-    const path = val[0]
+    if (!val?.length)
+      return
+    const path = val[val.length - 1]
     if (!isUrl(path))
-      selectedKeys.value = val
+      selectedKeys.value = [path]
   }
 
   const handleOpenKeys = (val: string[]) => {
@@ -88,11 +90,14 @@ export const useLayoutMenu = defineStore('layout-menu', () => {
   }
 
   watch(router.currentRoute, (route) => {
-    // 路由发生变化
-    if (route.path === selectedKeys.value[0])
+    // 路由发生变化时同步更新菜单选中状态，避免标签/路由切换后残留旧高亮
+    const targetPath = (route.meta?.originPath as string | undefined) ?? route.path
+    const menu = menuDataMap.get(targetPath)
+    const expectedKey = menu?.parentKeys?.length ? menu.parentKeys[0] : (menu?.path ?? targetPath)
+    if (selectedKeys.value.length === 1 && selectedKeys.value[0] === expectedKey)
       return
-    changeMenu()
-  })
+    changeMenu(route)
+  }, { flush: 'sync' })
 
   const clear = () => {
     openKeys.value = []

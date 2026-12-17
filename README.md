@@ -1,218 +1,219 @@
-# README
+# wety-demo 企业级中后台全栈基础脚手架
 
-## 1. 文档目的与项目定位
+> 本文档依据当前仓库源码、配置与部署脚本整理；“已实现”代表当前代码库中已具备对应实现与基础单元测试，生产环境交付仍需结合目标环境完成密钥配置、数据库初始化与联调验收。
 
-> 内容依据当前仓库中的前后端源码、配置和数据库初始化脚本整理；“已实现”表示代码中存在对应实现，不代表已经在目标环境部署或完成生产验收。
+## 1. 项目定位
 
-本项目是一个可独立运行的企业级 Web 后台管理系统样例，提供管理后台常见的登录认证、用户与角色管理、权限配置、审计日志和文件资源能力，同时集成 Ant Design Vue Pro 风格的仪表盘、表格、表单、列表、个人页等后台界面模板。它适合作为中后台产品原型和功能底座继续扩展。
+`wety-demo` 是一个前后端分离的企业级 Web 后台管理系统基础脚手架，聚焦于中后台项目通用的安全认证、Fail-Closed RBAC 权限控制、组织架构与行级数据权限、数据字典与系统参数、异步操作审计以及安全文件存储能力，同时保留 Ant Design Vue Pro 风格的仪表盘、表单、列表、个人中心等前端样例页面，可直接作为新业务系统的研发底座或原型起点。
 
-项目目前并非面向某一行业的完整业务系统：代码中没有订单、库存、客户等具体领域业务模块；用户组织架构与数据权限也仍属于规划/方案范畴，当前数据模型和接口不能视为已经实现组织架构或行级数据隔离。
+## 2. 仓库目录结构
 
-## 2. 建设目的
+```text
+wety-demo/
+├── backend/                     # Spring Boot 后端服务
+│   ├── deploy/
+│   │   ├── script/app.sh        # 服务启停脚本（支持 start/stop/restart/status）
+│   │   └── sql/                 # init-db.sql 及增量 upgrade/rollback SQL 脚本
+│   ├── src/main/java/com/wety/demo/
+│   │   ├── Application.java     # Spring Boot 启动类
+│   │   ├── common/              # 通用常量、实体与 Repository、异常、JPA 基类、响应模型、工具（SM2 等）
+│   │   ├── core/                # 过滤器链、认证授权扫描器、DataScope、AOP、Caffeine 缓存、全局响应/异常
+│   │   └── module/              # 业务模块（common/organization/user/system/auditlog/file）
+│   ├── src/main/resources/      # application*.yaml 与 log4j.xml
+│   ├── src/test/java/           # 单元测试
+│   └── Dockerfile               # 后端多阶段构建镜像定义
+├── frontend/                    # Vue 3 管理后台前端
+│   ├── deploy/nginx.conf        # 生产 Nginx SPA 路由与 /api/ 反向代理配置
+│   ├── src/
+│   │   ├── api/                 # 按业务域封装的 Axios 接口
+│   │   ├── components/          # 通用 UI 与权限控制组件
+│   │   ├── layouts/             # 后台布局与导航壳
+│   │   ├── pages/               # 登录、组织架构、审计日志及各类后台样例页
+│   │   ├── router/              # 静态路由、动态路由与导航守卫
+│   │   ├── stores/              # Pinia 状态仓库
+│   │   └── utils/               # Axios 拦截器、SM2 加解密等工具
+│   ├── .env*                    # 前端环境变量模板
+│   └── Dockerfile               # 前端多阶段构建镜像定义
+├── docs/                        # 项目文档与工作区记录（遵循 AGENTS.md 文档规范）
+├── scripts/
+│   └── init-scaffold.sh         # 脚手架一键初始化脚本（重命名、改库名/端口、生成 SM2 密钥对）
+├── .github/workflows/ci.yml     # GitHub Actions CI（后端测试 + 前端类型检查与构建）
+├── docker-compose.yml           # MySQL 8.0 + Backend + Frontend 一键编排
+└── .env.docker.example          # Docker Compose 环境变量占位模板
+```
 
-项目的建设目标可概括为：
+## 3. 技术栈
 
-1. 提供一套可复用的后台管理前端，具备常见导航布局、动态路由、菜单、主题、标签页、表格和表单交互。
-2. 提供与前端配套的后端基础能力，覆盖账号登录、会话校验、用户管理、角色授权、文件上传下载及操作审计。
-3. 以统一接口响应和统一的请求拦截链路降低新增后台功能的接入成本。
-4. 通过样例页面和基础组件展示后台系统的常见实现模式，便于验证原型或作为二次开发起点。
+### 3.1 后端（`backend/`）
 
-## 3. 系统总体架构
+| 组件 | 版本 / 选型 | 用途说明 |
+| --- | --- | --- |
+| Java / Spring Boot | JDK 21 / Spring Boot 3.5.16 | 核心运行环境与 Web MVC 容器 |
+| 持久化 | Spring Data JPA + MySQL 8.0 + Druid 1.2.28 | 数据访问、`BaseRepository` 动态条件查询（已关闭 `ddl-auto` 自动改表） |
+| 缓存与异步 | Spring Cache + Caffeine + `@EnableAsync` | 验证码、会话、登录失败计数、部门树、字典、参数缓存与异步审计 |
+| 安全与加密 | BouncyCastle 1.80（SM2 `C1C2C3`）+ Spring Security Crypto（BCrypt） | 前端密码 SM2 加密传输、服务端 BCrypt 哈希校验 |
+| 接口校验与文档 | `spring-boot-starter-validation` + Knife4j 4.5.0 / SpringDoc 2.8.9 | DTO Bean Validation 校验；Swagger 仅在非生产环境开启 |
+| 可观测性 | Spring Boot Actuator + Log4j2 | `/actuator/health` 健康探测与 MDC `traceId` 全链路日志 |
 
-系统采用前后端分离的单体架构。前端是单页应用，后端是一个 Spring Boot 服务；业务数据及审计数据存储在 MySQL 中，上传文件保存在后端进程所在机器的本地目录。
+### 3.2 前端（`frontend/`）
+
+| 组件 | 版本 / 选型 | 用途说明 |
+| --- | --- | --- |
+| 核心框架 | Vue 3.5 + TypeScript ~5.8 | Composition API 与类型安全 |
+| 构建与包管理 | Rolldown Vite 7.1 + pnpm 10.17.1（Node.js >= 20.15） | 快速开发代理与生产构建 |
+| UI 与样式 | Ant Design Vue 4.2 + UnoCSS 66.5 + Less | 中后台交互组件与原子化样式 |
+| 路由与状态 | Vue Router 4.5 + Pinia 2.3 | 动态菜单/路由生成与全局状态管理 |
+| 网络与安全 | Axios 1.12 + `sm-crypto` 0.3 | 统一 `/api` 前缀请求拦截、SM2 公钥加密 |
+| 数据可视化 | AntV G2Plot 2.4 + L7 2.23 | 仪表盘分析与监控样例页面图表 |
+
+## 4. 总体架构与核心能力
 
 ```mermaid
 flowchart LR
-  U[浏览器用户] --> FE[Vue 3 管理后台\nVite / TypeScript / Ant Design Vue]
-  FE -->|HTTP JSON / 文件流\n/api → /bac/*| BE[Spring Boot 单体 API\nSpring MVC / 自定义过滤器 / AOP]
-  BE --> JPA[Spring Data JPA\nRepository / Criteria 查询]
-  JPA --> DB[(MySQL\n账号、角色、授权、资源、日志)]
-  BE --> FS[(本地文件目录\nstatic/upload)]
+  U[浏览器] --> FE[Vue 3 SPA / Nginx]
+  FE -->|"/api/* -> /bac/*"| F[Servlet Filter 链\nTraceId / ClientIP / Auth / Authz]
+  F --> C[Controller + @Valid + @DataScope]
+  C --> S[Service + Caffeine Cache]
+  S --> R[JPA / BaseRepository]
+  R --> DB[(MySQL 8.0)]
+  S --> FS[(LocalFileStorageService\n白名单目录存储)]
 ```
 
-### 3.1 前端
+### 4.1 认证、无状态验证码与安全防线
 
-- 路径：`wety-demo-view/`
-- 技术：Vue 3、TypeScript、Vite、Vue Router、Pinia、Ant Design Vue、UnoCSS、Axios。
-- 入口：`src/main.ts`；应用外壳位于 `src/App.vue`，布局位于 `src/layouts/`。
-- 页面按功能组织在 `src/pages/`，API 请求封装在 `src/api/`，公共请求和签名逻辑在 `src/utils/request.ts`。
-- 当前路由装载支持前端静态路由和后端菜单两种模式；后端菜单接口不可用时，用户状态仓库会回退到前端路由数据。具体模式由 `VITE_APP_LOAD_ROUTE_WAY` 控制。
+- **无状态图形验证码**：`GET /bac/common/captcha` 返回 `{ captchaKey, imageBase64 }`（同时兼容保留 `GET /bac/common/getVerifyImage`，在响应头输出 `X-Captcha-Key`）；验证码存入 Caffeine `captcha` 缓存（TTL 5 分钟），校验一次后立即失效。
+- **SM2 密文传输**：`GET /bac/common/publicKey` 下发当前公钥；登录与修改密码由前端使用 `sm-crypto`（`cipherMode = 0`）加密密码，后端通过 `SM2Utils`（BouncyCastle 原生实现）解密后再与 BCrypt 哈希比对。生产环境强制要求通过 `SM2_PUBLIC_KEY` / `SM2_PRIVATE_KEY` 环境变量注入独立密钥对。
+- **登录防爆破锁定**：按 `loginName` 在 `loginFailCount` 缓存中计数，默认 15 分钟内连续失败 5 次锁定 15 分钟，登录成功自动清零。
+- **Bearer Token 会话**：请求头使用 `Authorization: Bearer <token>`（兼容无前缀裸 Token）。`AuthenticationCheckerImpl` 优先命中 Caffeine `authSession` 缓存，未命中时回源 `account_session` 表校验，并通过节流策略（默认 5 分钟一次）刷新活跃时间；`POST /bac/common/logout` 主动清理缓存与数据库会话。
 
-### 3.2 后端
+### 4.2 Fail-Closed RBAC 权限模型
 
-- 路径：`wety-demo-api/`
-- 技术：Java 8、Spring Boot 2.3.11、Spring MVC、Spring Data JPA、MySQL、Druid、Log4j2、Knife4j；密码哈希使用 BCrypt，登录请求密码使用 SM2 加密传输处理。
-- 启动入口：`com.wety.demo.Application`。
-- `module/` 按业务划分登录公共能力、用户管理、文件资源和审计日志；`core/` 提供过滤器、认证授权、AOP、HTTP 响应处理；`common/` 放置实体、Repository、DTO、通用响应、异常和工具。
-- 服务以一个 Spring Boot 应用和一个可执行 JAR 运行，不是微服务集群。
+- 应用启动时由 `RequestMappingPermissionScanner`、`RequestMappingNoLoginScanner`、`RequestMappingLoginOnlyScanner` 扫描 Controller 映射并构建权限树与放行清单：
+  - `@NoLogin`：匿名可访问接口（如公钥、验证码、登录）。
+  - `@LoginOnly`：仅需登录后即可访问的通用接口（如当前账户查询、退出、按类型查字典、按键查参数）。
+  - `@Permission` / `@Permissions`：需具备对应菜单/按钮权限编码方可访问。
+- `application.authorization.switch` 在 `dev`/`test`/`prod` 均默认开启（`true`），且采用 **Fail-Closed** 策略：任何 `/bac/**` 接口若未标注 `@NoLogin`、`@LoginOnly` 或 `@Permission`，一律拒绝访问。
 
-### 3.3 数据与文件
+### 4.3 已实现后端业务模块
 
-数据库初始化脚本位于 `wety-demo-api/deploy/sql/init-db.sql`。核心表包括：
+| 模块 | 主要接口前缀 | 核心能力 |
+| --- | --- | --- |
+| 登录与账户 | `/bac/common` | 公钥获取、无状态验证码、SM2 登录、当前用户信息、退出登录、修改密码 |
+| 部门管理 | `/bac/org/dept` | 树形结构查询（含 `deptTree` 缓存）、新增、修改、删除、状态切换、物化路径维护 |
+| 岗位管理 | `/bac/org/position` | 分页查询、全量启用岗位列表、新增、修改、删除、启停 |
+| 用户管理 | `/bac/org/user` | 组织用户分页（受 `@DataScope` 约束）、详情、新增、修改、删除、启停、重置密码 |
+| 角色与权限 | `/bac/org/role` | 角色 CRUD、权限树分配、角色成员绑定/移除、角色数据权限范围（5 级）配置 |
+| 数据字典 | `/bac/system/dict` | 字典类型与字典项分页 CRUD、`listByType` 通用查询（带 `sysDict` 缓存） |
+| 系统参数 | `/bac/system/config` | 系统参数分页 CRUD（内置参数禁止删除）、`getByKey` 通用查询（带 `sysConfig` 缓存） |
+| 审计日志 | `/bac/log/loginLog`、`/bac/log/operationLog` | 登录日志与操作日志分页查询；`@OperationLog` 通过 `auditLogExecutor` 异步入库并透传 `traceId` |
+| 文件资源 | `/bac/common/file` | `FileStorageService` / `LocalFileStorageService` 抽象，扩展名白名单与路径穿越校验，禁止匿名直连上传目录 |
 
-| 表 | 用途 |
-| --- | --- |
-| `account` | 登录账号、姓名、密码哈希、状态、联系方式和账号类型 |
-| `account_session` | 账号当前会话 Token 及时间信息 |
-| `role` | 角色定义 |
-| `account_role_link` | 账号与角色的多对多关联 |
-| `role_permission_link` | 角色与权限编码的关联 |
-| `login_audit_log` | 登录、退出等登录审计信息 |
-| `operation_audit_log` | 管理端请求的操作审计信息 |
-| `general_resource` | 上传资源的标识、文件路径及归属关系 |
+> 说明：前端页面位于 `frontend/src/pages/`，除登录页、组织架构（部门/岗位/用户/角色）、审计日志外，还保留了完整的仪表盘、表格、表单、个人页等后台样例页面，供二次开发直接参考或裁剪。
 
-权限树本身由后端 Controller 上的权限注解定义，启动后扫描并放入内存；角色授予的权限编码则存储在 `role_permission_link` 表中。文件内容不进数据库，数据库只保存其元信息和路径。
+## 5. 快速开始
 
-## 4. 主要系统逻辑
+### 5.1 本地开发（前后端分离运行）
 
-### 4.1 页面访问与菜单
+1. **环境准备**：
+   - JDK **21**、Maven **3.9+**
+   - MySQL **8.0+**（默认示例连接 `127.0.0.1:3307`，库名 `wety_demo`）
+   - Node.js **20.15+**（推荐 22）、pnpm **10.17.1**
 
-用户打开前端页面后，Vue Router 守卫检查浏览器本地保存的 Authorization Token。没有 Token 时，受保护页面跳转登录页；有 Token 且用户信息尚未加载时，前端调用当前账户接口获取账号和权限数据，再生成动态路由和菜单。菜单可以由前端路由生成，也可切换为后端菜单数据模式。前端还会依据路由上的权限标记过滤部分菜单和页面入口。
+2. **初始化数据库**：
+   ```bash
+   mysql -h 127.0.0.1 -P 3307 -u root -p -e "CREATE DATABASE IF NOT EXISTS wety_demo DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;"
+   mysql -h 127.0.0.1 -P 3307 -u root -p wety_demo < backend/deploy/sql/init-db.sql
+   ```
+   > 若是从历史旧库升级，请按顺序执行 `backend/deploy/sql/upgrade-v1-scaffold-hardening.sql`。
 
-页面权限控制主要改善界面可见性，服务端接口是否放行取决于后端认证/授权过滤器配置；不能仅凭前端隐藏按钮或菜单推断接口受到服务端权限保护。
+3. **启动后端**（默认端口 `6676`，激活 `dev` profile）：
+   ```bash
+   mvn -f backend/pom.xml spring-boot:run
+   ```
+   或先运行后端单元测试：
+   ```bash
+   mvn -f backend/pom.xml test
+   ```
 
-### 4.2 请求接入、认证和响应
+4. **启动前端**（默认端口 `6678`，通过 Vite 代理将 `/api` 转发至 `http://127.0.0.1:6676`）：
+   ```bash
+   cd frontend
+   pnpm install
+   pnpm dev
+   ```
 
-前端通过 Axios 请求封装访问后端。默认接口前缀为 `/api`，本地由 Vite 代理到后端；部署时可由 Nginx 将 `/api/` 转发给 API 服务。后端业务接口以 `/bac/...` 为主。
+### 5.2 Docker Compose 一键启动（推荐预览/交付）
 
-后端 Servlet Filter 顺序为客户端 IP 同步、认证、授权、响应包装标记和 ThreadLocal 清理。认证成功后，当前账号放入请求线程上下文，服务层据此取得操作者信息。业务控制器返回的数据由统一响应包装和异常解析逻辑转换为前端可识别的结构；请求中还会记录耗时。
+1. 复制环境变量示例文件并生成独立 SM2 密钥对：
+   ```bash
+   cp .env.docker.example .env
+   ./scripts/init-scaffold.sh --gen-sm2
+   ```
+2. 编辑 `.env`，填入强密码 `MYSQL_ROOT_PASSWORD` 以及上一步生成的 `SM2_PUBLIC_KEY`、`SM2_PRIVATE_KEY`。
+3. 构建并启动 `mysql`、`backend`、`frontend`：
+   ```bash
+   docker compose --env-file .env up -d --build
+   ```
+   - 首次启动会自动将 `backend/deploy/sql/init-db.sql` 导入 MySQL。
+   - 启动完成后访问前端入口 `http://localhost:8080`，Nginx 会将 `/api/` 代理至后端 `http://backend:6676/`。
 
-普通登录流程如下：
+## 6. 脚手架一键初始化（`scripts/init-scaffold.sh`）
 
-1. 前端请求验证码，后端生成图片验证码并放入 HTTP Session。
-2. 用户提交登录名、密码和验证码；前端使用 SM2 将密码加密后发送。
-3. 后端校验验证码，按登录名查账号，解密密码密文后用 BCrypt 与数据库哈希比对，并检查账号是否禁用。
-4. 登录成功后生成 UUID Token，保存到 `account_session`，并返回账号信息和 Token；同时记录登录审计。
-5. 后续 `/bac/*` 请求在请求参数中带账号名、时间戳和签名，并在 Authorization 请求头带 Token。前端按约定用 MD5 计算签名；后端校验签名、时间戳和会话有效性，更新时间以延长会话。
-6. 退出时删除账号会话并更新登录日志；修改密码成功后也会退出当前会话。
-
-### 4.3 用户、角色和权限
-
-- 用户管理提供分页查询、新增、查询、修改和删除普通账号。新增用户的密码经过 SM2 解密后以 BCrypt 哈希保存。
-- 角色管理提供角色分页、新增、修改、删除；还支持查看角色成员、关联/移除用户，以及读取/更新角色权限。
-- 权限通过 `@Permission` 注解定义，支持模块级和方法级权限编码。应用启动时扫描 Controller 和方法，将 URL 与权限编码映射并构造权限树。
-- 更新角色权限时，后端保存所选权限，并将其父级权限编码一并保存；普通账号的权限由其关联角色汇总。管理员账号类型在权限查询实现中直接获得扫描得到的权限编码集合。
-- `@OperationLog` 注解和 AOP 用于把请求操作转换为审计记录，用户、角色和日志查询接口中可见对应配置。
-
-当前 dev/test 配置中 `application.authentication.switch` 为 `on`，而 `application.authorization.switch` 为 `off`。因此本地配置会执行认证，但不会启用后端授权过滤器；要启用后端逐接口授权，需在部署配置中开启并结合权限注解完整性验证。权限管理 API 和前端角色权限界面存在，不等于当前默认运行模式已经强制执行所有权限检查。
-
-### 4.4 审计日志
-
-- 登录日志记录登录尝试结果和相关时间信息，可按分页接口查询。
-- 操作日志由 AOP 在带有 `@OperationLog` 的控制器方法周围收集操作者、请求路径、HTTP 方法、客户端 IP、操作类型、描述和耗时等信息，并写入操作审计表。
-- 前端提供登录日志和操作日志列表页面。
-
-### 4.5 文件资源
-
-上传接口将文件保存到运行目录下 `static/upload/日期/`，生成资源编码并把名称、原始名称、路径、时间等元信息写入 `general_resource`。下载时提交资源编码，后端根据记录读取本地文件并以附件流返回。Web MVC 也将 `/static/**` 映射到静态目录。该实现是单机本地存储方案，未体现对象存储或多实例共享文件方案。
-
-## 5. 当前已实现功能清单
-
-### 5.1 与后端业务接口关联的功能
-
-| 功能域 | 当前实现 |
-| --- | --- |
-| 登录与账户 | 验证码、账号密码登录、Token 会话、查询当前账户、退出登录、修改密码 |
-| 用户管理 | 普通账号分页列表、新增、详情查询、修改、删除；账号字段包含登录名、姓名、邮箱、手机号、类型和启用状态 |
-| 角色管理 | 角色分页、新增、修改、删除；查看角色用户、关联和移除用户 |
-| 角色权限 | 查询权限树及角色已选权限、保存角色权限 |
-| 登录审计 | 登录日志分页查询 |
-| 操作审计 | 操作日志分页查询、用户筛选数据和模块树查询 |
-| 文件资源 | 普通文件和富文本文件上传、按资源编码下载 |
-| 公共基础设施 | 统一响应/异常处理、请求耗时记录、动态权限扫描、JPA 查询支持、Knife4j API 文档配置 |
-
-后端主要 API 前缀及接口如下（请求体字段以对应 DTO 为准）：
-
-| API 路径 | 用途 |
-| --- | --- |
-| `/bac/common/getVerifyImage`、`/bac/common/login` | 获取验证码、登录 |
-| `/bac/common/queryAccount`、`/bac/common/logout`、`/bac/common/editPassword` | 当前账号、退出、修改密码 |
-| `/bac/userManage/user/listPageable`、`add`、`query`、`update`、`delete` | 用户管理 |
-| `/bac/userManage/role/listPageable`、`add`、`update`、`delete` | 角色维护 |
-| `/bac/userManage/role/queryPermission`、`updatePermission` | 查询和更新角色权限 |
-| `/bac/userManage/role/listRoleUserPageable`、`listAllUser`、`addRoleUser`、`deleteRoleUser` | 角色成员管理 |
-| `/bac/log/loginLog/listPageable` | 登录日志分页查询 |
-| `/bac/log/operationLog/listPageable`、`listAllUser`、`queryModuleTree` | 操作日志和查询辅助数据 |
-| `/bac/common/file/upload`、`uploadRichText`、`download` | 文件上传下载 |
-
-### 5.2 前端页面
-
-前端包含登录页、仪表盘分析/监控/工作台、基础/分步/高级表单、表格和搜索列表、用户和角色管理、登录/操作日志、个人中心与设置、权限演示页、异常页等。用户管理、角色管理、角色授权、登录日志和操作日志具备对应 API 模块；仪表盘及大量列表、表单、菜单、个人页属于后台原型/组件示例页面，不能据页面存在就认定其背后已有真实业务数据库和业务接口。
-
-公共 UI 能力包括侧边导航、顶部栏、动态菜单、主题色和布局配置、多标签页、页面缓存、响应式查询表单/表格封装、访问控制指令和加载状态管理。
-
-## 6. 关键实现方式
-
-### 6.1 后端分层
-
-一次业务请求通常按以下路径处理：
-
-`Servlet Filter → Spring MVC Controller → Service → Repository/JPA → MySQL`
-
-- Controller 负责路由、参数接收和 DTO/VO 传递。
-- Service 负责业务规则和事务边界。
-- Repository 继承 Spring Data JPA 接口；项目另有自定义 `BaseRepository`/Criteria 查询能力，用于按 DTO 组织动态查询。
-- Entity 映射数据库表，DTO 接收请求，VO 返回页面需要的数据。
-- `common` 提供跨模块通用设施，`core` 提供请求链路横切设施。
-
-### 6.2 前端状态与接口
-
-- Pinia 的用户仓库保存用户资料、菜单和路由；Token 持久化在浏览器存储中。
-- Vue Router 守卫负责未登录跳转、用户信息初始化、动态路由注入和页面标题更新。
-- API 文件按功能域封装请求；Axios 拦截器统一附加 Token、中文语言头、签名参数、加载状态，并处理业务错误和 401/403/500 响应。
-- 表格、查询表单等常见交互由共享组件和 composable 封装，页面负责声明列、筛选条件和业务动作。
-
-### 6.3 接口响应
-
-后端声明了 `ResponseResult` 通用响应类型，并通过自定义 Jackson/String 消息转换器、空值包装、全局异常解析等机制处理响应。前端请求拦截器识别含 `code` 的响应，成功时向调用方返回 `data`，失败时发出通知；图片、文件流等非统一 JSON 响应走原样返回路径。
-
-## 7. 运行和部署概览
-
-### 前端开发
-
-环境要求见 `wety-demo-view/package.json`：Node.js 20.15 及以上、pnpm 10.17.1。常用命令：
+基于本仓库创建新项目时，可使用初始化脚本一键替换 Maven `artifactId`/`name`/`description`、运维脚本 `APP_NAME`、SQL 数据库名、配置文件默认端口、前端 `.env` 标题与开发代理端口，并支持生成全新 SM2 密钥对：
 
 ```bash
-cd wety-demo-view
-pnpm install
-pnpm dev
+# 1. 先以 dry-run 预览所有待修改文件（不落盘）
+./scripts/init-scaffold.sh \
+  --app-name "Acme Admin" \
+  --artifact-id acme-api \
+  --db-name acme_admin \
+  --port 8090 \
+  --gen-sm2 \
+  --dry-run
+
+# 2. 确认无误后执行替换与密钥生成
+./scripts/init-scaffold.sh \
+  --app-name "Acme Admin" \
+  --artifact-id acme-api \
+  --db-name acme_admin \
+  --port 8090 \
+  --gen-sm2
 ```
 
-前端通过环境变量配置接口前缀、开发代理目标和路由来源。README 中提供 `/api` 由 Nginx 转发至后端的示例。
+查看全部参数说明：`./scripts/init-scaffold.sh --help`。
 
-### 后端运行
+## 7. 独立生产部署与 CI
 
-后端 Maven 项目默认服务端口为 6676，默认激活 `dev` profile。配置文件位于 `wety-demo-api/src/main/resources/`；`application-dev.yaml` 和 `application-test.yaml` 当前都指向本地 MySQL 示例配置。构建产物为 Spring Boot 单体 JAR，项目提供 `deploy/script/app.sh` 作为进程管理脚本，建表脚本位于 `deploy/sql/`。
+### 7.1 独立包部署
 
-正式部署前应自行设置目标数据库连接、上传域名、认证/授权开关、Swagger 开关及 Nginx 路由，并确认数据库结构与应用版本匹配。仓库中的开发配置和初始化脚本是项目样例配置，不能直接视为生产部署参数。
+- **后端打包与启停**：
+  ```bash
+  mvn -B -DskipTests -f backend/pom.xml clean package
+  # 将 backend/target/backend-1.0.0.jar 与 backend/deploy/script/app.sh 部署到目标目录
+  export DB_URL='jdbc:mysql://<db-host>:3306/<db-name>?useUnicode=true&characterEncoding=UTF-8&useSSL=false&serverTimezone=Asia/Shanghai'
+  export DB_USERNAME='<db-user>'
+  export DB_PASSWORD='<db-password>'
+  export SM2_PUBLIC_KEY='<prod-sm2-public-key>'
+  export SM2_PRIVATE_KEY='<prod-sm2-private-key>'
+  export UPLOAD_HOST='https://your-domain.example.com'
 
-## 8. 当前范围与注意事项
+  ./app.sh start --spring.profiles.active=prod
+  ./app.sh status
+  ./app.sh stop
+  ```
+  `app.sh` 默认在后台启动后轮询进程与 `/actuator/health`（最多 30 秒）即返回，不会卡死 CI/CD；如需实时查看日志，可追加 `-f` / `--follow`。
 
-以下事项是理解现状的重要边界：
+- **前端构建与 Nginx 托管**：
+  ```bash
+  cd frontend
+  pnpm install --frozen-lockfile
+  pnpm build
+  ```
+  将 `frontend/dist/` 与 `frontend/deploy/nginx.conf` 部署到 Nginx，按实际后端地址调整 `proxy_pass` 即可。
 
-1. 仓库 README 的“组织架构、数据权限”是计划说明，另有组织架构与数据权限实施方案文档；当前数据库实体未定义部门、岗位等组织实体，也未看到通用的数据范围过滤实现。因此当前账号/角色权限属于功能权限模型，不能等同于组织架构或数据权限。
-2. 后端授权过滤器默认关闭（dev/test 配置），前端虽能按权限码过滤页面入口，真正的 API 权限拒绝还取决于部署时开启授权和权限映射覆盖情况。
-3. 当前会话模型按账号保存最新会话记录，登录会覆盖账号已有 Token；这不是多端独立会话设计。
-4. 文件以本地磁盘路径保存，需将文件目录纳入备份；多实例部署时各节点文件不自动共享。
-5. 数据库配置包含开发用途示例值，JPA 使用 `ddl-auto: update`，初始化 SQL 含建表/初始数据逻辑。上线前需要独立设计安全的数据库迁移与凭据管理方式。
-6. 后端 Maven 配置显式跳过测试执行，且已有项目分析记录未发现测试源文件；本说明未把构建或静态代码存在作为运行验收结论。
-7. 当前工作区没有看到生产环境部署、目标数据库联调、备份恢复或多实例验证的证据，因此这些运行特性应在实际环境中另行验收。
+### 7.2 CI 流水线（`.github/workflows/ci.yml`）
 
-## 9. 目录导航
+仓库内置 GitHub Actions 工作流，在推送或发起 PR 至 `main`、`master`、`develop` 分支时自动执行：
 
-| 路径 | 内容 |
-| --- | --- |
-| `wety-demo-view/src/pages/` | 前端页面 |
-| `wety-demo-view/src/router/` | 静态路由、动态路由和路由守卫 |
-| `wety-demo-view/src/api/` | 前端接口调用 |
-| `wety-demo-view/src/components/` | 通用界面组件 |
-| `wety-demo-api/src/main/java/com/wety/demo/module/` | 登录、用户、文件、审计业务模块 |
-| `wety-demo-api/src/main/java/com/wety/demo/core/` | 认证授权、过滤器、AOP 和 Web 配置 |
-| `wety-demo-api/src/main/java/com/wety/demo/common/` | 通用实体、数据访问、响应、异常和工具 |
-| `wety-demo-api/src/main/resources/` | 应用配置和日志配置 |
-| `wety-demo-api/deploy/sql/` | 数据库初始化脚本 |
-| `wety-demo-api/deploy/script/` | 后端进程管理脚本 |
-
-## 10. 总结
-
-本项目是一个以 Vue 3 管理端和 Spring Boot 单体 API 构成的后台管理基础项目。它已经具备账号登录、用户与角色维护、角色功能权限配置、审计日志、文件资源等基础管理能力，也提供一组常见后台页面和组件样例。其定位是后台原型和基础能力底座；行业业务、组织架构、数据范围权限、生产级部署治理和多节点文件共享等仍需要在后续建设和环境验收中完成。
+1. `backend-test`：基于 Temurin JDK 21 运行 `mvn -B -f backend/pom.xml test`。
+2. `frontend-check`：基于 Node 22 + pnpm 10.17.1 执行 `pnpm install --frozen-lockfile`、`pnpm typecheck` 与 `pnpm build`。

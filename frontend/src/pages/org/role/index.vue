@@ -3,19 +3,30 @@ import type { TableColumnType } from 'ant-design-vue'
 import type { RoleInfoVO } from '~@/api/org/role'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
 import { message, Modal } from 'ant-design-vue'
-import { DATA_SCOPE_MAP, deleteRole, listRolePageable } from '~@/api/org/role'
+import { DATA_SCOPE_MAP, DATA_SCOPE_OPTIONS, deleteRole, listRolePageable } from '~@/api/org/role'
+import DictTag from '~@/components/dict-tag/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
+import { useDict } from '~@/composables/dict'
 import RoleDataScopeModal from './components/role-data-scope-modal/index.vue'
 import RoleEditModal from './components/role-edit-modal/index.vue'
 import RolePermissionModal from './components/role-permission-modal/index.vue'
 import RoleUserModal from './components/role-user-modal/index.vue'
+
+const { hasAccess } = useAccess()
+
+// 预加载数据权限字典供表格与标签复用
+useDict('sys_data_scope', DATA_SCOPE_OPTIONS.map(item => ({
+  label: item.label,
+  value: item.value,
+  tagType: item.color,
+})))
 
 // 列定义
 const columns: TableColumnType<RoleInfoVO>[] = [
   {
     title: '序号',
     dataIndex: 'index',
-    width: 80,
+    width: 65,
     align: 'center',
     customRender: ({ index }) => h('span', null, { default: () => index + 1 }),
     fixed: 'left',
@@ -24,26 +35,26 @@ const columns: TableColumnType<RoleInfoVO>[] = [
     title: '角色名称',
     dataIndex: 'name',
     key: 'name',
-    width: 200,
+    width: 180,
     sorter: true,
   },
   {
     title: '数据权限范围',
     dataIndex: 'dataScope',
     key: 'dataScope',
-    width: 200,
+    width: 180,
   },
   {
     title: '创建时间',
     dataIndex: 'createTime',
     key: 'createTime',
-    width: 180,
+    width: 165,
     sorter: true,
   },
   {
     title: '操作',
     key: 'action',
-    width: 300,
+    width: 280,
     fixed: 'right',
   },
 ]
@@ -58,15 +69,6 @@ const editModalRef = ref<InstanceType<typeof RoleEditModal> | null>(null)
 const permissionModalRef = ref<InstanceType<typeof RolePermissionModal> | null>(null)
 const dataScopeModalRef = ref<InstanceType<typeof RoleDataScopeModal> | null>(null)
 const userModalRef = ref<InstanceType<typeof RoleUserModal> | null>(null)
-
-function getDataScopeMeta(record: Record<string, any>) {
-  const scope = Number(record.dataScope)
-  const meta = DATA_SCOPE_MAP[scope]
-  return {
-    label: record.dataScopeName || meta?.label || '仅本人数据权限',
-    color: meta?.color || 'default',
-  }
-}
 
 function openEdit(record?: RoleInfoVO | Record<string, any>) {
   editModalRef.value?.open(record as RoleInfoVO | undefined)
@@ -108,38 +110,36 @@ function openUsers(record: RoleInfoVO | Record<string, any>) {
       :query-api="async (params) => await listRolePageable(params)"
       :table-props="{
         rowKey: 'code',
-        scroll: { x: 1000 },
+        scroll: { x: 'max-content' },
         bordered: true,
       }"
     >
       <template #table-extra>
-        <a-button type="primary" @click="openEdit()">
+        <a-button v-access="'101-04-02'" type="primary" @click="openEdit()">
           新增角色
         </a-button>
       </template>
 
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'dataScope'">
-          <a-tag :color="getDataScopeMeta(record).color">
-            {{ getDataScopeMeta(record).label }}
-          </a-tag>
+          <DictTag dict-type="sys_data_scope" :value="record.dataScope" :fallback-map="DATA_SCOPE_MAP" />
         </template>
 
         <template v-else-if="column.key === 'action'">
           <a-space :size="4">
-            <a-button type="link" size="small" @click="openPermission(record)">
+            <a-button v-if="hasAccess('101-04-05')" type="link" size="small" @click="openPermission(record)">
               菜单权限
             </a-button>
-            <a-button type="link" size="small" @click="openDataScope(record)">
+            <a-button v-if="hasAccess('101-04-10')" type="link" size="small" @click="openDataScope(record)">
               数据权限
             </a-button>
-            <a-button type="link" size="small" @click="openUsers(record)">
+            <a-button v-if="hasAccess('101-04-07')" type="link" size="small" @click="openUsers(record)">
               角色用户
             </a-button>
-            <a-button type="link" size="small" @click="openEdit(record)">
+            <a-button v-if="hasAccess('101-04-03')" type="link" size="small" @click="openEdit(record)">
               修改
             </a-button>
-            <a-button type="link" size="small" danger @click="handleDelete(record)">
+            <a-button v-if="hasAccess('101-04-04')" type="link" size="small" danger @click="handleDelete(record)">
               删除
             </a-button>
           </a-space>

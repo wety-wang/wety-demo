@@ -1,8 +1,6 @@
 import type { AxiosError, AxiosInstance, AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 import axios from 'axios'
-import md5 from 'js-md5'
 import { ContentTypeEnum, RequestEnum } from '~#/http-enum'
-import { useAccountName } from '~/composables/account'
 import { STORAGE_AUTHORIZE_KEY, useAuthorization } from '~/composables/authorization'
 import router from '~/router'
 import { AxiosLoading } from './loading'
@@ -18,49 +16,67 @@ export interface RequestConfigExtra {
   token?: boolean
   loading?: boolean
 }
+
 const instance: AxiosInstance = axios.create({
   baseURL: import.meta.env.VITE_APP_BASE_API ?? '/',
   timeout: 60000,
   headers: { 'Content-Type': ContentTypeEnum.JSON },
 })
-const axiosLoading = new AxiosLoading()
-async function requestHandler(config: InternalAxiosRequestConfig & RequestConfigExtra): Promise<InternalAxiosRequestConfig> {
-  // 统一使用 /api 作为前缀，开发环境通过 Vite 代理到后端
-  const token = useAuthorization()
-  const accountName = useAccountName()
 
-  if (token.value && config.token !== false)
-    config.headers.set(STORAGE_AUTHORIZE_KEY, token.value)
+const axiosLoading = new AxiosLoading()
+
+/** 401 跳转登录互斥锁，防止并发请求失效时重复弹窗与重复跳转 */
+let isRedirectingToLogin = false
+
+function handleUnauthorized(errorMsg?: string) {
+  const userStore = useUserStore()
+  userStore.resetAuthState()
+
+  if (isRedirectingToLogin)
+    return
+
+  isRedirectingToLogin = true
+  const notification = useNotification()
+  notification?.error({
+    message: '401',
+    description: errorMsg || '登录状态已失效，请重新登录',
+    duration: 3,
+  })
+
+  const currentRoute = router.currentRoute.value
+  if (currentRoute.path === '/login') {
+    setTimeout(() => {
+      isRedirectingToLogin = false
+    }, 500)
+    return
+  }
+
+  const redirectParam = currentRoute.query?.redirect as string | undefined
+  const targetRedirect = redirectParam || encodeURIComponent(currentRoute.fullPath)
+
+  router
+    .replace({
+      path: '/login',
+      query: targetRedirect ? { redirect: targetRedirect } : undefined,
+    })
+    .finally(() => {
+      setTimeout(() => {
+        isRedirectingToLogin = false
+      }, 500)
+    })
+}
+
+async function requestHandler(config: InternalAxiosRequestConfig & RequestConfigExtra): Promise<InternalAxiosRequestConfig> {
+  const token = useAuthorization()
+
+  if (token.value && config.token !== false) {
+    const authHeader = token.value.startsWith('Bearer ') ? token.value : `Bearer ${token.value}`
+    config.headers.set(STORAGE_AUTHORIZE_KEY, authHeader)
+  }
 
   // 将 Accept-Language 固定为中文，避免浏览器或应用内切换影响后端行为
   config.headers.set('Accept-Language', 'zh-CN')
 
-  // 为后端安全校验添加签名参数（ACCOUNTNAME、TIMESTAMP、SIGN）
-  // - 排除免签路径（登录与验证码图片）
-  // - 将参数统一追加到 query（即 config.params），避免 POST JSON 不能被后端 getParameter 解析
-  try {
-    const urlPath = config.url || ''
-    // 免签路径：登录与验证码图片（其余 /bac/* 接口统一加签）
-    const NO_SIGN_PATHS = ['/bac/common/login', '/bac/common/getVerifyImage']
-    // 覆盖所有以 /bac 开头的接口（与后端鉴权路径一致），排除免签路径
-    const needSign = urlPath.startsWith('/bac') && !NO_SIGN_PATHS.includes(urlPath) && token.value && accountName.value
-
-    if (needSign) {
-      const timestamp = Date.now().toString()
-      const strToSign = `${urlPath}?ACCOUNTNAME=${accountName.value}&TIMESTAMP=${timestamp}&TOKEN=${token.value}`
-      const sign = md5(strToSign)
-      // 注入到查询参数中，确保后端能够通过 getParameter 读取
-      const params = new URLSearchParams(config.params)
-      params.set('ACCOUNTNAME', accountName.value as string)
-      params.set('TIMESTAMP', timestamp)
-      params.set('SIGN', sign)
-      config.params = params
-    }
-  }
-  catch (e) {
-    // 安全兜底：签名失败不影响非受控接口，但建议记录日志或上报
-    console.error('签名失败:', e)
-  }
   if (config.loading)
     axiosLoading.addLoading()
   return config
@@ -72,31 +88,22 @@ function responseHandler(response: AxiosResponse): any {
   if (res && typeof res === 'object' && 'code' in res) {
     const businessCode = String((res as any).code)
     if (businessCode !== '200') {
-      const notification = useNotification()
       const businessMsg = (res as any).message || (res as any).msg || '服务错误'
-      // 统一错误提示
-      notification?.error({
-        message: businessCode,
-        description: businessMsg,
-        duration: 3,
-      })
-      // 401 需要清空登录状态并跳转登录
+
       if (businessCode === '401') {
-        console.log('401 触发登出逻辑')
-        const token = useAuthorization()
-        token.value = null
-        const { fullPath, query: { redirect } } = router.currentRoute.value
-        router.push({
-          path: '/login',
-          query: {
-            redirect: redirect || fullPath,
-          },
-        }).then(() => {})
+        handleUnauthorized(businessMsg)
       }
-      // 中断后续流程，抛出业务错误
+      else {
+        const notification = useNotification()
+        notification?.error({
+          message: businessCode,
+          description: businessMsg,
+          duration: 3,
+        })
+      }
+
       return Promise.reject(new Error(businessMsg))
     }
-    // 成功：直接返回统一结构（调用方通常取 res.data）
     return res.data
   }
   // 兜底：非统一结构（如图片/文件流），直接原样返回
@@ -104,56 +111,56 @@ function responseHandler(response: AxiosResponse): any {
 }
 
 function errorHandler(error: AxiosError): Promise<any> {
-  const token = useAuthorization()
   const notification = useNotification()
+  let errorMsg = '网络请求异常，请稍后重试'
 
   if (error.response) {
     const { data, status, statusText } = error.response as AxiosResponse<ResponseBody>
-    if (status === 401) {
-      notification?.error({
-        message: '401',
-        // 后端字段为 message，这里兼容 msg 与 message
-        description: data?.message || (data as any)?.msg || statusText,
-        duration: 3,
-      })
-      /**
-       * 这里处理清空用户信息和token的逻辑，后续扩展
-       */
-      token.value = null
+    errorMsg = data?.message || (data as any)?.msg || statusText || `请求错误(${status})`
 
-      const { fullPath, query: { redirect } } = router.currentRoute.value
-      router
-        .push({
-          path: '/login',
-          query: {
-            redirect: redirect || fullPath,
-          },
-        })
-        .then(() => {})
+    if (status === 401) {
+      handleUnauthorized(errorMsg)
     }
     else if (status === 403) {
       notification?.error({
         message: '403',
-        description: data?.message || (data as any)?.msg || statusText,
+        description: errorMsg,
         duration: 3,
       })
     }
     else if (status === 500) {
       notification?.error({
         message: '500',
-        description: data?.message || (data as any)?.msg || statusText,
+        description: errorMsg,
         duration: 3,
       })
     }
     else {
       notification?.error({
         message: '服务错误',
-        description: data?.message || (data as any)?.msg || statusText,
+        description: errorMsg,
         duration: 3,
       })
     }
   }
-  return Promise.reject(error.response)
+  else {
+    const isTimeout = error.code === 'ECONNABORTED' || error.message?.toLowerCase().includes('timeout')
+    const isOffline = typeof navigator !== 'undefined' && !navigator.onLine
+    if (isTimeout)
+      errorMsg = '请求超时，请稍后重试'
+    else if (isOffline || error.message === 'Network Error')
+      errorMsg = '网络异常，请检查网络连接'
+    else
+      errorMsg = error.message || errorMsg
+
+    notification?.error({
+      message: '网络异常',
+      description: errorMsg,
+      duration: 3,
+    })
+  }
+
+  return Promise.reject(error instanceof Error ? error : new Error(errorMsg))
 }
 
 interface AxiosOptions<T> {
@@ -161,9 +168,10 @@ interface AxiosOptions<T> {
   params?: T
   data?: T
 }
-instance.interceptors.request.use(requestHandler)
 
+instance.interceptors.request.use(requestHandler)
 instance.interceptors.response.use(responseHandler, errorHandler)
+
 function instancePromise<R = any, T = any>(options: AxiosOptions<T> & RequestConfigExtra): Promise<R> {
   const { loading } = options
   return new Promise((resolve, reject) => {
@@ -178,6 +186,7 @@ function instancePromise<R = any, T = any>(options: AxiosOptions<T> & RequestCon
     })
   })
 }
+
 export function useGet<R = any, T = any>(url: string, params?: T, config?: AxiosRequestConfig & RequestConfigExtra): Promise<R> {
   const options = {
     url,

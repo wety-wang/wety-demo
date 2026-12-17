@@ -2,6 +2,7 @@ package com.wety.demo.module.user.service;
 
 import com.wety.demo.common.constant.GlobalConst;
 import com.wety.demo.common.entity.AccountEntity;
+import com.wety.demo.common.entity.RoleEntityRepository;
 import com.wety.demo.common.entity.RolePermissionLinkEntity;
 import com.wety.demo.common.entity.RolePermissionLinkEntityRepository;
 import com.wety.demo.common.exception.CustomException;
@@ -9,7 +10,8 @@ import com.wety.demo.core.annotation.PermissionHolder;
 import com.wety.demo.core.authorization.PermissionCache;
 import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.user.constant.AccountTypeConst;
-import org.apache.commons.collections.CollectionUtils;
+import org.apache.commons.lang3.StringUtils;
+import org.springframework.util.CollectionUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,10 +23,14 @@ import java.util.*;
  * @author wety
  */
 @Service
+@Transactional(readOnly = true)
 public class PermissionService {
 
     @Resource
     private RolePermissionLinkEntityRepository rolePermissionLinkEntityRepository;
+
+    @Resource
+    private RoleEntityRepository roleEntityRepository;
 
     @Resource
     private RoleService roleService;
@@ -64,16 +70,28 @@ public class PermissionService {
      */
     @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRED)
     public void saveRolePermissions(String roleCode, List<String> permissionCodeList) {
-        Set<String> containingParentSet = new HashSet<>();
-        for (String code : permissionCodeList) {
-            containingParentSet.add(code);
-            addParentCodes(code, containingParentSet);
+        if (StringUtils.isBlank(roleCode)) {
+            throw new CustomException("角色编码不能为空");
         }
-        rolePermissionLinkEntityRepository.deleteByRoleCode(roleCode);
+        String trimmedRoleCode = roleCode.trim();
+        roleEntityRepository.findByCodeAndDeleted(trimmedRoleCode, GlobalConst.NOT)
+                .orElseThrow(() -> new CustomException("角色不存在或已删除"));
+
+        List<String> safeList = permissionCodeList == null ? Collections.emptyList() : permissionCodeList;
+        Set<String> containingParentSet = new HashSet<>();
+        for (String code : safeList) {
+            if (StringUtils.isBlank(code)) {
+                continue;
+            }
+            String trimmedCode = code.trim();
+            containingParentSet.add(trimmedCode);
+            addParentCodes(trimmedCode, containingParentSet);
+        }
+        rolePermissionLinkEntityRepository.deleteByRoleCode(trimmedRoleCode);
         rolePermissionLinkEntityRepository.flush();
         for (String permissionCode : containingParentSet) {
             RolePermissionLinkEntity rolePermissionLinkEntity = new RolePermissionLinkEntity();
-            rolePermissionLinkEntity.setRoleCode(roleCode);
+            rolePermissionLinkEntity.setRoleCode(trimmedRoleCode);
             rolePermissionLinkEntity.setPermissionCode(permissionCode);
             rolePermissionLinkEntityRepository.save(rolePermissionLinkEntity);
         }

@@ -11,35 +11,55 @@ import com.wety.demo.common.exception.CustomException;
 import com.wety.demo.common.util.SM2Utils;
 import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.common.util.VerifyCodeUtil;
+import com.wety.demo.core.config.CacheConfiguration;
 import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.auditlog.service.LoginLogService;
 import com.wety.demo.module.common.dto.EditPasswordDTO;
 import com.wety.demo.module.common.dto.LoginDTO;
+import com.wety.demo.module.common.dto.UpdateProfileDTO;
 import com.wety.demo.module.common.vo.AccountVo;
+import com.wety.demo.module.common.vo.CaptchaVO;
+import com.wety.demo.module.system.service.SysConfigService;
+import com.wety.demo.module.user.service.UserService;
+import com.wety.demo.module.user.vo.AccountDetailVO;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletResponse;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.Assert;
 
-import jakarta.annotation.Resource;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
-import jakarta.servlet.http.HttpSession;
+import java.io.ByteArrayOutputStream;
+import java.util.Base64;
 import java.util.Date;
-import java.util.Objects;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
+ * 登录、登出、改密与无状态验证码服务。
+ *
  * @author wety
  */
 @Service
 public class LoginService {
 
     private static final Logger log = LoggerFactory.getLogger(LoginService.class);
+
+    private static final int PASSWORD_MIN_LENGTH = 6;
+    private static final int PASSWORD_MAX_LENGTH = 32;
+
+    @Value("${application.authentication.login-fail.max-attempts:5}")
+    private int maxLoginFailAttempts = 5;
+
+    @Value("${application.authentication.login-fail.lock-minutes:15}")
+    private int loginFailLockMinutes = 15;
 
     @Resource
     private AccountSessionEntityRepository accountSessionEntityRepository;
@@ -53,25 +73,56 @@ public class LoginService {
     @Resource
     private DeptEntityRepository deptEntityRepository;
 
+    @Resource
+    private CacheManager cacheManager;
+
+    @Resource
+    private PasswordEncoder passwordEncoder;
+
+    @Resource
+    private SysConfigService sysConfigService;
+
+    @Resource
+    private UserService userService;
+
+    /**
+     * 账号登录（校验无状态验证码、失败次数锁定、SM2 解密与 BCrypt 密码校验）。
+     *
+     * @param loginDTO 登录请求参数
+     * @return 登录成功后的账号与 Token 信息
+     */
     @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRED)
-    public AccountVo login(LoginDTO loginDTO, HttpSession session) {
-        Assert.notNull(loginDTO.getLoginName(), "用户名不能为空，请重新确认");
-        Assert.notNull(loginDTO.getPassword(), "密码不能为空，请重新确认");
-        Assert.notNull(loginDTO.getCheckCode(), "验证码不能为空，请重新确认");
-
-        // 验证验证码
-        checkImage(loginDTO.getCheckCode(), session);
-
-        AccountEntity accountEntity = checkAccount(loginDTO);
-        loginLogService.addAuditLog(loginDTO.getLoginName(), accountEntity, !Objects.isNull(accountEntity));
-
-        if (accountEntity == null) {
-            return null;
+    public AccountVo login(LoginDTO loginDTO) {
+        if (loginDTO == null
+                || StringUtils.isBlank(loginDTO.getLoginName())
+                || StringUtils.isBlank(loginDTO.getPassword())) {
+            throw new CustomException("登录参数不完整，请重新确认", 400);
         }
 
-        // 校验通过后保存并返回
-        String token = UUIDGenerator.generatorUUID();
+        // 1. 按系统参数开关决定是否校验单次有效无状态图形验证码
+        if (isCaptchaEnabled()) {
+            if (StringUtils.isBlank(loginDTO.getCheckCode())
+                    || StringUtils.isBlank(loginDTO.getCaptchaKey())) {
+                throw new CustomException("验证码不能为空", 400);
+            }
+            checkImage(loginDTO.getCaptchaKey(), loginDTO.getCheckCode());
+        }
 
+        // 2. 登录失败次数锁定检查
+        String loginName = loginDTO.getLoginName().trim();
+        String failKey = normalizeFailKey(loginName);
+        if (getLoginFailCount(failKey) >= maxLoginFailAttempts) {
+            throw new CustomException("连续登录失败次数过多，账号已锁定 " + loginFailLockMinutes + " 分钟，请稍后再试", 400);
+        }
+
+        // 3. 校验账号与密码
+        AccountEntity accountEntity = authenticateAccount(loginName, loginDTO.getPassword(), failKey);
+
+        // 4. 登录成功，清理失败计数并生成会话
+        clearLoginFailCount(failKey);
+        loginLogService.addAuditLog(loginName, accountEntity, true);
+
+        String token = UUIDGenerator.generateSecureToken();
         saveAccountSession(accountEntity, token);
 
         AccountVo accountVo = new AccountVo(accountEntity, token);
@@ -83,112 +134,305 @@ public class LoginService {
         return accountVo;
     }
 
+    private AccountEntity authenticateAccount(String loginName, String encryptedPassword, String failKey) {
+        Optional<AccountEntity> accountEntityOptional = accountEntityRepository
+                .findByLoginNameAndDeleted(loginName, GlobalConst.NOT);
+        if (accountEntityOptional.isEmpty()) {
+            incrementLoginFailCount(failKey);
+            loginLogService.addAuditLog(loginName, null, false);
+            throw new CustomException("账号或密码错误", 400);
+        }
+
+        AccountEntity accountEntity = accountEntityOptional.get();
+        if (GlobalConst.DATA_STATUS_YES.equals(accountEntity.getDisabled())) {
+            loginLogService.addAuditLog(loginName, accountEntity, "账号已被禁用", GlobalConst.FAIL);
+            throw new CustomException("该账号已被禁用，请联系管理员", 400);
+        }
+
+        String rawPassword;
+        try {
+            rawPassword = SM2Utils.decrypt(encryptedPassword);
+        } catch (Exception ex) {
+            log.warn("登录密码 SM2 解密失败，loginName: {}", loginName);
+            incrementLoginFailCount(failKey);
+            loginLogService.addAuditLog(loginName, accountEntity, false);
+            throw new CustomException("账号或密码错误", 400);
+        }
+
+        PasswordEncoder encoder = getPasswordEncoder();
+        if (StringUtils.isBlank(accountEntity.getPassword())
+                || !encoder.matches(rawPassword, accountEntity.getPassword())) {
+            incrementLoginFailCount(failKey);
+            loginLogService.addAuditLog(loginName, accountEntity, false);
+            throw new CustomException("账号或密码错误", 400);
+        }
+        return accountEntity;
+    }
+
     private void saveAccountSession(AccountEntity accountEntity, String token) {
-        Optional<AccountSessionEntity> sessionEntityOptional = accountSessionEntityRepository.findFirstByAccountCodeOrderByIdDesc(accountEntity.getCode());
+        Optional<AccountSessionEntity> sessionEntityOptional = accountSessionEntityRepository
+                .findFirstByAccountCodeOrderByIdDesc(accountEntity.getCode());
+        sessionEntityOptional.ifPresent(existing -> evictAuthSessionCache(existing.getToken()));
+
         AccountSessionEntity accountSessionEntity = sessionEntityOptional.orElseGet(() -> {
             AccountSessionEntity entity = new AccountSessionEntity();
             entity.setAccountCode(accountEntity.getCode());
             return entity;
         });
         accountSessionEntity.setToken(token);
-        accountSessionEntity.setCreateTime(new Date());
-        accountSessionEntity.setUpdateTime(new Date());
+        Date now = new Date();
+        accountSessionEntity.setCreateTime(now);
+        accountSessionEntity.setUpdateTime(now);
         accountSessionEntityRepository.save(accountSessionEntity);
     }
 
     /**
-     * 根据用户名和密码来校验用户登录是否有效（仅允许未删除且未禁用账号登录）。
-     *
-     * @param loginDTO 用户名和密码
-     * @return 登录有效则返回账号信息，否则返回 null
+     * 退出当前登录账号并清理数据库会话与缓存。
      */
-    private AccountEntity checkAccount(LoginDTO loginDTO) {
-        Optional<AccountEntity> accountEntityOptional = accountEntityRepository.findByLoginNameAndDeleted(loginDTO.getLoginName(), GlobalConst.NOT);
-        if (accountEntityOptional.isPresent()) {
-            AccountEntity accountEntity = accountEntityOptional.get();
-            // 解密前端传入的 SM2 密文
-            String rawPassword = SM2Utils.decrypt(loginDTO.getPassword());
-            BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
-            if (GlobalConst.DATA_STATUS_YES.equals(accountEntity.getDisabled())) {
-                AppThreadLocal.getInstance().setReturnCode("500");
-                AppThreadLocal.getInstance().setReturnMessage("该账号已被禁用，请联系管理员");
-                return null;
-            }
-            // 使用 BCrypt 进行密码匹配
-            if (StringUtils.isNotBlank(accountEntity.getPassword()) && encoder.matches(rawPassword, accountEntity.getPassword())) {
-                return accountEntity;
-            }
-        }
-        AppThreadLocal.getInstance().setReturnCode("500");
-        AppThreadLocal.getInstance().setReturnMessage("账号或密码错误");
-        return null;
-    }
-
+    @Transactional(rollbackFor = Exception.class)
     public void logout() {
         AccountEntity accountEntity = AppThreadLocal.getInstance().getCurrentAccount();
+        if (accountEntity == null) {
+            return;
+        }
         log.info("{} 退出登录", accountEntity.getUserName());
-        Optional<AccountSessionEntity> sessionEntity = accountSessionEntityRepository.findFirstByAccountCodeOrderByIdDesc(accountEntity.getCode());
-        sessionEntity.ifPresent(accountSessionEntity -> accountSessionEntityRepository.delete(accountSessionEntity));
+        Optional<AccountSessionEntity> sessionEntity = accountSessionEntityRepository
+                .findFirstByAccountCodeOrderByIdDesc(accountEntity.getCode());
+        sessionEntity.ifPresent(session -> {
+            evictAuthSessionCache(session.getToken());
+            accountSessionEntityRepository.delete(session);
+        });
         loginLogService.updateLogoutTime();
     }
 
     /**
-     * 修改密码
+     * 修改当前登录账号密码并强制下线当前会话。
      *
-     * @param editPasswordDTO 修改密码DTO
+     * @param editPasswordDTO 修改密码参数
      */
+    @Transactional(rollbackFor = Exception.class)
     public void editPassword(EditPasswordDTO editPasswordDTO) {
-        Assert.notNull(editPasswordDTO.getCurrentPassword(), "旧密码不能为空!");
-        Assert.notNull(editPasswordDTO.getNewPassword(), "新密码不能为空!");
-        AccountEntity accountEntity = AppThreadLocal.getInstance().getCurrentAccount();
-        // 解密旧密码并进行校验
-        String currentRawPassword = SM2Utils.decrypt(editPasswordDTO.getCurrentPassword());
-        BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
-        boolean currentPasswordOk = StringUtils.isNotBlank(accountEntity.getPassword()) && encoder.matches(currentRawPassword, accountEntity.getPassword());
-        if (!currentPasswordOk) {
-            throw new CustomException("密码不正确，请重新输入！");
+        if (editPasswordDTO == null
+                || StringUtils.isBlank(editPasswordDTO.getCurrentPassword())
+                || StringUtils.isBlank(editPasswordDTO.getNewPassword())) {
+            throw new CustomException("密码参数不能为空", 400);
         }
-        // 更新为 BCrypt 哈希
-        String newRawPassword = SM2Utils.decrypt(editPasswordDTO.getNewPassword());
+        AccountEntity currentAccount = AppThreadLocal.getInstance().getCurrentAccount();
+        if (currentAccount == null) {
+            throw new CustomException("当前登录状态无效", 401);
+        }
+        AccountEntity accountEntity = accountEntityRepository
+                .findByCodeAndDeleted(currentAccount.getCode(), GlobalConst.NOT)
+                .orElseThrow(() -> new CustomException("账号不存在或已删除", 400));
+
+        String currentRawPassword;
+        String newRawPassword;
+        try {
+            currentRawPassword = SM2Utils.decrypt(editPasswordDTO.getCurrentPassword());
+            newRawPassword = SM2Utils.decrypt(editPasswordDTO.getNewPassword());
+        } catch (Exception ex) {
+            throw new CustomException("密码格式不正确，请重新输入", 400);
+        }
+
+        PasswordEncoder encoder = getPasswordEncoder();
+        boolean currentPasswordOk = StringUtils.isNotBlank(accountEntity.getPassword())
+                && encoder.matches(currentRawPassword, accountEntity.getPassword());
+        if (!currentPasswordOk) {
+            throw new CustomException("原密码不正确，请重新输入！", 400);
+        }
+
+        int minLength = getPasswordMinLength();
+        if (StringUtils.isBlank(newRawPassword)
+                || newRawPassword.length() < minLength
+                || newRawPassword.length() > PASSWORD_MAX_LENGTH) {
+            throw new CustomException("新密码长度必须在" + minLength + "到" + PASSWORD_MAX_LENGTH + "位之间", 400);
+        }
+        if (currentRawPassword.equals(newRawPassword)) {
+            throw new CustomException("新密码不能与原密码相同", 400);
+        }
+
         String newHash = encoder.encode(newRawPassword);
         accountEntityRepository.updatePasswordByCode(newHash, accountEntity.getCode());
         logout();
     }
 
     /**
-     * 生成验证码
+     * 修改当前登录账号个人基本信息，并同步刷新当前线程上下文与会话缓存。
      *
-     * @param req  请求
-     * @param res  响应
+     * @param dto 个人基本信息修改参数
+     * @return 更新后的当前账号详情
      */
-    public void getVerifyImage(HttpServletRequest req, HttpServletResponse res) {
-        String code;
-        try {
-            HttpSession session = req.getSession();
-            code = VerifyCodeUtil.outputVerifyImage(125, 50, res.getOutputStream(), 4, false);
-            session.removeAttribute(GlobalConst.IMAGE_CODE);
-            session.setAttribute(GlobalConst.IMAGE_CODE, code);
-            res.flushBuffer();
-        }catch (Exception e){
+    @Transactional(rollbackFor = Exception.class)
+    public AccountDetailVO updateProfile(UpdateProfileDTO dto) {
+        if (dto == null || StringUtils.isBlank(dto.getUserName())) {
+            throw new CustomException("用户姓名不能为空", 400);
+        }
+        AccountEntity currentAccount = AppThreadLocal.getInstance().getCurrentAccount();
+        if (currentAccount == null || StringUtils.isBlank(currentAccount.getCode())) {
+            throw new CustomException("当前登录状态无效", 401);
+        }
+
+        AccountEntity accountEntity = accountEntityRepository
+                .findByCodeAndDeleted(currentAccount.getCode(), GlobalConst.NOT)
+                .orElseThrow(() -> new CustomException("账号不存在或已删除", 400));
+
+        accountEntity.setUserName(dto.getUserName().trim());
+        accountEntity.setEmail(StringUtils.trimToNull(dto.getEmail()));
+        accountEntity.setPhoneNumber(StringUtils.trimToNull(dto.getPhoneNumber()));
+        accountEntity.setUpdateTime(new Date());
+
+        AccountEntity saved = accountEntityRepository.save(accountEntity);
+        AccountEntity refreshed = saved != null ? saved : accountEntity;
+
+        // 同步刷新线程上下文并淘汰 authSession 缓存条目，避免后续 /queryAccount 命中旧账号快照
+        AppThreadLocal.getInstance().putCurrentAccount(refreshed);
+        accountSessionEntityRepository.findFirstByAccountCodeOrderByIdDesc(refreshed.getCode())
+                .ifPresent(session -> evictAuthSessionCache(session.getToken()));
+
+        if (userService != null) {
+            return userService.queryAccount();
+        }
+        AccountDetailVO detailVO = new AccountDetailVO(refreshed);
+        if (StringUtils.isNotBlank(refreshed.getPrimaryDeptCode())) {
+            deptEntityRepository.findByCodeAndDeleted(refreshed.getPrimaryDeptCode(), GlobalConst.NOT)
+                    .map(DeptEntity::getName)
+                    .ifPresent(detailVO::setPrimaryDeptName);
+        }
+        return detailVO;
+    }
+
+    /**
+     * 生成无状态图形验证码（JSON 返回 captchaKey 与 Base64 图片）。
+     *
+     * @return 验证码信息
+     */
+    public CaptchaVO generateCaptcha() {
+        String code = VerifyCodeUtil.getRandomCode(4);
+        String captchaKey = UUIDGenerator.generateSecureToken();
+        try (ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            VerifyCodeUtil.outputImage(125, 50, outputStream, code, false);
+            String imageBase64 = "data:image/jpeg;base64,"
+                    + Base64.getEncoder().encodeToString(outputStream.toByteArray());
+            putCaptchaCache(captchaKey, code);
+            return new CaptchaVO(captchaKey, imageBase64);
+        } catch (Exception e) {
             log.error("图片验证码生成失败", e);
-            throw new CustomException("图片验证码生成失败");
+            throw new CustomException("图片验证码生成失败", 500);
         }
     }
 
     /**
-     * 校验图片验证码
+     * 兼容旧版图片流验证码接口：将 captchaKey 写入响应头 {@code X-Captcha-Key} 并存入缓存。
      *
-     * @param checkCode 校验验证码
-     * @param session   session
+     * @param res HTTP 响应
      */
-    public void checkImage(String checkCode, HttpSession session) {
-        String sessionCode = (String) session.getAttribute(GlobalConst.IMAGE_CODE);
-        // 验证码仅允许使用一次，校验时立即从会话中移除，避免失败后被重复使用
-        session.removeAttribute(GlobalConst.IMAGE_CODE);
-        // 当验证码为空或不匹配时抛错；匹配时通过
-        if (StringUtils.isBlank(sessionCode) || !sessionCode.equalsIgnoreCase(checkCode)) {
-            throw new CustomException("验证码输入错误");
+    public void getVerifyImage(HttpServletResponse res) {
+        String code = VerifyCodeUtil.getRandomCode(4);
+        String captchaKey = UUIDGenerator.generateSecureToken();
+        try {
+            putCaptchaCache(captchaKey, code);
+            res.setContentType("image/jpeg");
+            res.setHeader("Cache-Control", "no-store, no-cache");
+            res.setHeader("X-Captcha-Key", captchaKey);
+            res.setHeader("Access-Control-Expose-Headers", "X-Captcha-Key");
+            VerifyCodeUtil.outputImage(125, 50, res.getOutputStream(), code, false);
+            res.flushBuffer();
+        } catch (Exception e) {
+            log.error("图片验证码生成失败", e);
+            throw new CustomException("图片验证码生成失败", 500);
         }
     }
 
+    /**
+     * 按 {@code captchaKey} 校验图形验证码（单次有效，读取后立即失效）。
+     *
+     * @param captchaKey 验证码标识
+     * @param checkCode  用户输入的验证码
+     */
+    public void checkImage(String captchaKey, String checkCode) {
+        Cache captchaCache = getCache(CacheConfiguration.CACHE_CAPTCHA);
+        String cachedCode = null;
+        if (captchaCache != null && StringUtils.isNotBlank(captchaKey)) {
+            cachedCode = captchaCache.get(captchaKey, String.class);
+            captchaCache.evict(captchaKey);
+        }
+        if (StringUtils.isBlank(cachedCode) || !cachedCode.equalsIgnoreCase(StringUtils.trimToEmpty(checkCode))) {
+            throw new CustomException("验证码输入错误或已过期", 400);
+        }
+    }
+
+    private void putCaptchaCache(String captchaKey, String code) {
+        Cache captchaCache = getCache(CacheConfiguration.CACHE_CAPTCHA);
+        if (captchaCache == null) {
+            throw new CustomException("验证码缓存未初始化", 500);
+        }
+        captchaCache.put(captchaKey, code);
+    }
+
+    private int getLoginFailCount(String failKey) {
+        Cache failCache = getCache(CacheConfiguration.CACHE_LOGIN_FAIL_COUNT);
+        if (failCache == null) {
+            return 0;
+        }
+        Integer count = failCache.get(failKey, Integer.class);
+        return count != null ? count : 0;
+    }
+
+    private void incrementLoginFailCount(String failKey) {
+        Cache failCache = getCache(CacheConfiguration.CACHE_LOGIN_FAIL_COUNT);
+        if (failCache == null) {
+            return;
+        }
+        Integer count = failCache.get(failKey, Integer.class);
+        int next = (count != null ? count : 0) + 1;
+        failCache.put(failKey, next);
+    }
+
+    private void clearLoginFailCount(String failKey) {
+        Cache failCache = getCache(CacheConfiguration.CACHE_LOGIN_FAIL_COUNT);
+        if (failCache != null) {
+            failCache.evict(failKey);
+        }
+    }
+
+    private void evictAuthSessionCache(String token) {
+        if (StringUtils.isBlank(token)) {
+            return;
+        }
+        Cache sessionCache = getCache(CacheConfiguration.CACHE_AUTH_SESSION);
+        if (sessionCache != null) {
+            sessionCache.evict(token);
+        }
+    }
+
+    private Cache getCache(String cacheName) {
+        return cacheManager != null ? cacheManager.getCache(cacheName) : null;
+    }
+
+    private String normalizeFailKey(String loginName) {
+        return StringUtils.trimToEmpty(loginName).toLowerCase(Locale.ROOT);
+    }
+
+    private PasswordEncoder getPasswordEncoder() {
+        return passwordEncoder != null ? passwordEncoder : new BCryptPasswordEncoder();
+    }
+
+    private boolean isCaptchaEnabled() {
+        if (sysConfigService == null) {
+            return true;
+        }
+        return sysConfigService.getBooleanValue(SysConfigService.KEY_LOGIN_CAPTCHA_ENABLED, true);
+    }
+
+    private int getPasswordMinLength() {
+        if (sysConfigService == null) {
+            return PASSWORD_MIN_LENGTH;
+        }
+        return sysConfigService.getIntValue(
+                SysConfigService.KEY_PASSWORD_MIN_LENGTH,
+                PASSWORD_MIN_LENGTH,
+                PASSWORD_MIN_LENGTH,
+                PASSWORD_MAX_LENGTH
+        );
+    }
 }

@@ -6,8 +6,10 @@ import com.wety.demo.common.entity.AccountEntity;
 import com.wety.demo.common.entity.AccountEntityRepository;
 import com.wety.demo.common.entity.DeptEntity;
 import com.wety.demo.common.entity.DeptEntityRepository;
+import com.wety.demo.common.entity.RoleDeptLinkEntityRepository;
 import com.wety.demo.common.exception.CustomException;
 import com.wety.demo.common.util.UUIDGenerator;
+import com.wety.demo.core.config.CacheConfiguration;
 import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.organization.dto.DeptAddDTO;
 import com.wety.demo.module.organization.dto.DeptStatusUpdateDTO;
@@ -17,6 +19,8 @@ import com.wety.demo.module.organization.vo.DeptTreeVO;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
@@ -67,6 +71,9 @@ public class DeptService {
     @Resource
     private AccountDeptLinkEntityRepository accountDeptLinkEntityRepository;
 
+    @Resource
+    private RoleDeptLinkEntityRepository roleDeptLinkEntityRepository;
+
     /**
      * 查询部门树。
      *
@@ -75,6 +82,10 @@ public class DeptService {
      * @param queryDTO 查询条件
      * @return 部门树列表
      */
+    @Cacheable(
+            cacheNames = CacheConfiguration.CACHE_DEPT_TREE,
+            key = "'tree:' + (#queryDTO == null ? '' : (T(org.apache.commons.lang3.StringUtils).defaultString(#queryDTO.name) + ':' + (#queryDTO.status == null ? '' : #queryDTO.status)))"
+    )
     public List<DeptTreeVO> tree(DeptTreeQueryDTO queryDTO) {
         List<DeptEntity> allDepts = deptEntityRepository.findAllByDeletedOrderBySortOrderAscIdAsc(GlobalConst.NOT);
         if (CollectionUtils.isEmpty(allDepts)) {
@@ -130,6 +141,7 @@ public class DeptService {
      *
      * @param addDTO 新增部门参数
      */
+    @CacheEvict(cacheNames = CacheConfiguration.CACHE_DEPT_TREE, allEntries = true)
     @Transactional(rollbackFor = Exception.class)
     public void add(DeptAddDTO addDTO) {
         if (addDTO == null || StringUtils.isBlank(addDTO.getParentCode())) {
@@ -182,6 +194,7 @@ public class DeptService {
      *
      * @param updateDTO 修改部门参数
      */
+    @CacheEvict(cacheNames = CacheConfiguration.CACHE_DEPT_TREE, allEntries = true)
     @Transactional(rollbackFor = Exception.class)
     public void update(DeptUpdateDTO updateDTO) {
         if (updateDTO == null || StringUtils.isBlank(updateDTO.getCode())) {
@@ -283,6 +296,7 @@ public class DeptService {
      *
      * @param code 部门业务编码
      */
+    @CacheEvict(cacheNames = CacheConfiguration.CACHE_DEPT_TREE, allEntries = true)
     @Transactional(rollbackFor = Exception.class)
     public void delete(String code) {
         if (StringUtils.isBlank(code)) {
@@ -304,6 +318,8 @@ public class DeptService {
         entity.setUpdateUser(getCurrentAccountCode());
         entity.setUpdateTime(new Date());
         deptEntityRepository.save(entity);
+        // 同步清理角色自定义数据权限中关联该部门的失效记录
+        roleDeptLinkEntityRepository.deleteByDeptCode(entity.getCode());
         log.info("删除部门成功，code: {}", entity.getCode());
     }
 
@@ -312,6 +328,7 @@ public class DeptService {
      *
      * @param statusUpdateDTO 启停参数
      */
+    @CacheEvict(cacheNames = CacheConfiguration.CACHE_DEPT_TREE, allEntries = true)
     @Transactional(rollbackFor = Exception.class)
     public void updateStatus(DeptStatusUpdateDTO statusUpdateDTO) {
         if (statusUpdateDTO == null || StringUtils.isBlank(statusUpdateDTO.getCode())) {

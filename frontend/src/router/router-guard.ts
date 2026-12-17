@@ -1,4 +1,3 @@
-import { AxiosError } from 'axios'
 import { setRouteEmitter } from '~@/utils/route-listener'
 import { useMetaTitle } from '~/composables/meta-title'
 import router from '~/router'
@@ -8,11 +7,10 @@ const loginPath = '/login'
 
 router.beforeEach(async (to, _, next) => {
   setRouteEmitter(to)
-  // 获取
   const userStore = useUserStore()
   const token = useAuthorization()
   if (!token.value) {
-    //  如果token不存在就跳转到登录页面
+    // 如果 token 不存在就跳转到登录页面
     if (!allowList.includes(to.path) && !to.path.startsWith('/redirect')) {
       next({
         path: loginPath,
@@ -37,13 +35,17 @@ router.beforeEach(async (to, _, next) => {
         })
         return
       }
-      catch (e) {
-        if (e instanceof AxiosError && e?.response?.status === 401) {
-          // 跳转到error页面
-          next({
-            path: '/401',
-          })
-        }
+      catch {
+        // 无论是 HTTP 401、业务码 401 还是网络异常，均清理会话状态并重定向登录页，防止越过守卫放行
+        userStore.resetAuthState()
+        next({
+          path: loginPath,
+          query: {
+            redirect: encodeURIComponent(to.fullPath),
+          },
+          replace: true,
+        })
+        return
       }
     }
     else {

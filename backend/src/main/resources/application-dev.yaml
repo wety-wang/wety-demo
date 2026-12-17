@@ -9,31 +9,37 @@ spring:
   jpa:
     database: mysql
     hibernate:
-      ddl-auto: update
+      ddl-auto: none
     show-sql: true
     open-in-view: false
 
 # 应用配置
 application:
   swagger:
-    # swagger是否开启: on/off
-    switch: on
+    # swagger是否开启: true/false
+    switch: true
   authentication:
-    # 认证拦截是否开启: on/off
-    switch: on
+    # 认证拦截是否开启: true/false
+    switch: true
     # 免拦截接口 逗号隔开
     exclude:
       urls:
     session:
       # session超时时间（毫秒），30分钟
       timeoutmillis: 1800000
-    request:
-      timestamp:
-        # 认证请求的时间戳容忍时间（毫秒），默认 5 分钟；用于防止重放攻击
-        tolerance-millis: 300000
+      # 会话续期节流间隔（毫秒），5分钟
+      refresh-interval-millis: 300000
+    login-fail:
+      max-attempts: 5
+      lock-minutes: 15
   authorization:
-    # 鉴权拦截是否开启: on/off
-    switch: off
+    # 鉴权拦截是否开启: true/false
+    switch: true
+  security:
+    sm2:
+      # 开发环境默认 SM2 密钥对，可通过环境变量覆盖
+      public-key: ${SM2_PUBLIC_KEY:0496801ca6cbe79ab75dc0a396e19d90cbaa248e1c1c990c49fce2912a73c0308862323dea0f96f3a8b4e5c19270a4c52242db5dbff9d1df593998ec442ec2b0a6}
+      private-key: ${SM2_PRIVATE_KEY:84b748bc6ce1c6550e15da829296f15bf83121677cf18e1eee0c0993415196da}
   filter:
     # 过滤器匹配的 URL Pattern，可按需调整
     pattern: /bac/*

@@ -1,6 +1,6 @@
 import type { UniversalCodeDTO } from '~@/api/constant'
 import type { PageQuery, PageResult } from '~@/utils/pagination'
-import { encryptSM2 } from '~/utils/crypto'
+import { encryptSM2Async } from '~/utils/crypto'
 
 /**
  * 用户分页查询 DTO
@@ -138,7 +138,7 @@ export async function queryUser(data: UniversalCodeDTO) {
 export async function addUser(data: OrgUserAddDTO) {
   return usePost<string>('/bac/org/user/add', {
     ...data,
-    password: encryptSM2(data.password),
+    password: await encryptSM2Async(data.password),
   })
 }
 
@@ -169,6 +169,6 @@ export async function updateUserStatus(data: OrgUserStatusUpdateDTO) {
 export async function resetUserPassword(data: OrgUserResetPasswordDTO) {
   return usePost<string>('/bac/org/user/resetPassword', {
     code: data.code,
-    newPassword: encryptSM2(data.newPassword),
+    newPassword: await encryptSM2Async(data.newPassword),
   })
 }

@@ -22,3 +22,30 @@ spring:
       # 必须带单位，避免在不同环境下解析失败（如默认按字节解析）
       max-file-size: 200MB
       max-request-size: 200MB
+
+# Actuator 监控端点配置
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when_authorized
+
+# 应用通用默认安全配置
+application:
+  authentication:
+    session:
+      # 会话续期节流间隔（毫秒），默认 5 分钟
+      refresh-interval-millis: 300000
+    login-fail:
+      # 连续登录失败最大尝试次数
+      max-attempts: 5
+      # 达到阈值后的锁定时长（分钟）
+      lock-minutes: 15
+  upload:
+    # 文件本地存储基准目录
+    base-dir: ${UPLOAD_BASE_DIR:static/upload}
+    # 允许上传的文件扩展名白名单
+    allowed-extensions: jpg,jpeg,png,gif,webp,bmp,pdf,doc,docx,xls,xlsx,ppt,pptx,txt,csv,zip,rar,7z

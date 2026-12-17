@@ -5,7 +5,13 @@ import com.wety.demo.common.entity.AccountEntity;
 import com.wety.demo.core.authentication.AuthenticationChecker;
 import com.wety.demo.core.authentication.NoLoginCache;
 import com.wety.demo.core.misc.AppThreadLocal;
-import com.wety.demo.module.auditlog.service.LoginLogService;
+import jakarta.annotation.Resource;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.FilterConfig;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,10 +20,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
 
-import jakarta.annotation.Resource;
-import jakarta.servlet.*;
-import jakarta.servlet.FilterConfig;
-import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
@@ -26,16 +28,17 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 后台管理端认证过滤器，用于确保用户已经登录才能访问特定的请求
+ * 后台管理端认证过滤器，确保受保护接口在有效登录后才可访问。
  *
  * @author wety
  */
 @Component
 @ConditionalOnProperty(name = "application.authentication.switch", havingValue = "true")
 public class AuthenticationFilter extends AbstractFilter {
+
     private static final Logger log = LoggerFactory.getLogger(AuthenticationFilter.class);
 
-    /** 默认放行的 Knife4j 4 / OpenAPI 3 文档静态资源与接口路径。 */
+    /** 默认放行的 Knife4j 4 / OpenAPI 3 文档静态资源与 Actuator 探针路径。 */
     private static final List<String> DEFAULT_DOC_EXCLUDE_URLS = Arrays.asList(
             "/doc.html",
             "/webjars/**",
@@ -43,14 +46,14 @@ public class AuthenticationFilter extends AbstractFilter {
             "/v3/api-docs/**",
             "/swagger-resources",
             "/swagger-resources/**",
-            "/favicon.ico"
+            "/favicon.ico",
+            "/actuator/health",
+            "/actuator/health/**",
+            "/actuator/info"
     );
 
     @Resource
     private AuthenticationChecker<AccountEntity> authenticationChecker;
-
-    @Resource
-    private LoginLogService loginLogService;
 
     @Value("${application.authentication.exclude.urls:}")
     private String excludeUrls;
@@ -62,38 +65,49 @@ public class AuthenticationFilter extends AbstractFilter {
     @Override
     public void init(FilterConfig filterConfig) {
         excludeUrlSet.addAll(DEFAULT_DOC_EXCLUDE_URLS);
-        if (!StringUtils.isEmpty(excludeUrls)) {
+        if (StringUtils.isNotBlank(excludeUrls)) {
             String[] excludeUrlArray = excludeUrls.split(",");
-            Collections.addAll(excludeUrlSet, excludeUrlArray);
+            for (String url : excludeUrlArray) {
+                if (StringUtils.isNotBlank(url)) {
+                    excludeUrlSet.add(url.trim());
+                }
+            }
         }
     }
 
     @Override
-    public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain) throws IOException, ServletException {
-        String path = ((HttpServletRequest) request).getServletPath().replace("//", "/");
-        if (path.endsWith("/")) {
-            path = path.substring(0, path.length() - 1);
-        }
+    public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
+            throws IOException, ServletException {
+        HttpServletRequest httpRequest = (HttpServletRequest) request;
+        String rawPath = StringUtils.isNotBlank(httpRequest.getServletPath())
+                ? httpRequest.getServletPath()
+                : httpRequest.getRequestURI();
+        String path = normalizePath(rawPath);
 
-        /**
-         * excludeUrlSet 无需登录的路径（支持 Ant 风格通配符，如 /**）
-         */
-        String finalPath = path;
-        boolean isExcluded = excludeUrlSet.stream().anyMatch(pattern -> pathMatcher.match(pattern, finalPath));
-        if (isExcluded || NoLoginCache.getRequestMappingNoLoginList().contains(path)) {
+        boolean isExcluded = excludeUrlSet.stream().anyMatch(pattern -> pathMatcher.match(pattern, path));
+        if (isExcluded || NoLoginCache.contains(path)) {
             chain.doFilter(request, response);
             return;
         }
-        AccountEntity account = authenticationChecker.checkAuthentication((HttpServletRequest) request);
-        AppThreadLocal.getInstance().putCurrentAccount(account);
+
+        AccountEntity account = authenticationChecker.checkAuthentication(httpRequest);
         if (account == null) {
-            log.warn("认证失败");
+            log.warn("认证失败，path: {}", path);
             renderFailure(GlobalReturnCodeEnum.LOGIN_INVALID, response);
             return;
         }
-        loginLogService.updateLastOperationTime();
-        // 认证通过后我们就继续往后走
+        AppThreadLocal.getInstance().putCurrentAccount(account);
         chain.doFilter(request, response);
     }
 
+    private String normalizePath(String servletPath) {
+        if (StringUtils.isBlank(servletPath)) {
+            return "/";
+        }
+        String normalized = servletPath.replaceAll("/+", "/");
+        if (normalized.length() > 1 && normalized.endsWith("/")) {
+            return normalized.substring(0, normalized.length() - 1);
+        }
+        return normalized;
+    }
 }

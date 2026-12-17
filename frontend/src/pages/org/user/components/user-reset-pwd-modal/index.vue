@@ -8,6 +8,12 @@ const visible = ref(false)
 const confirmLoading = ref(false)
 const formRef = ref<FormInstance>()
 const targetUser = ref<OrgUserInfoVO | null>(null)
+const appStore = useAppStore()
+const passwordMinLength = computed(() => appStore.publicConfig.passwordMinLength || 6)
+const passwordRules = computed(() => [
+  { required: true, message: '请输入新密码' },
+  { min: passwordMinLength.value, message: `密码长度不能少于 ${passwordMinLength.value} 位` },
+])
 
 const formData = reactive({
   newPassword: '',
@@ -77,12 +83,13 @@ defineExpose({ open })
       <a-form-item
         name="newPassword"
         label="新密码"
-        :rules="[
-          { required: true, message: '请输入新密码' },
-          { min: 6, message: '密码长度不能少于 6 位' },
-        ]"
+        :rules="passwordRules"
       >
-        <a-input-password v-model:value="formData.newPassword" :maxlength="50" placeholder="请输入新密码（至少6位）" />
+        <a-input-password
+          v-model:value="formData.newPassword"
+          :maxlength="Math.max(50, passwordMinLength)"
+          :placeholder="`请输入新密码（至少${passwordMinLength}位）`"
+        />
       </a-form-item>
 
       <a-form-item

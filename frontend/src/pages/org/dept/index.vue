@@ -3,13 +3,21 @@ import type { TableColumnType } from 'ant-design-vue'
 import type { DeptTreeVO } from '~@/api/org/dept'
 import { message, Modal } from 'ant-design-vue'
 import { deleteDept, queryDeptTree, updateDeptStatus } from '~@/api/org/dept'
+import DictTag from '~@/components/dict-tag/index.vue'
+import { useDict } from '~@/composables/dict'
 import DeptEditModal from './components/dept-edit-modal/index.vue'
 
-// 状态选项
-const statusOptions = [
-  { label: '启用', value: 1 },
-  { label: '停用', value: 0 },
-]
+const { hasAccess } = useAccess()
+
+// 通用状态字典
+const statusFallbackMap = {
+  1: { label: '启用', color: 'success' },
+  0: { label: '停用', color: 'error' },
+}
+const { options: statusOptions } = useDict('sys_common_status', [
+  { label: '启用', value: 1, tagType: 'success' },
+  { label: '停用', value: 0, tagType: 'error' },
+])
 
 // 查询条件
 const queryParams = reactive<{ name?: string, status?: number }>({
@@ -31,46 +39,46 @@ const columns: TableColumnType<DeptTreeVO>[] = [
     title: '部门名称',
     dataIndex: 'name',
     key: 'name',
-    width: 220,
+    width: 200,
     fixed: 'left',
   },
   {
     title: '部门编码',
     dataIndex: 'code',
     key: 'code',
-    width: 180,
+    width: 170,
   },
   {
     title: '负责人',
     dataIndex: 'leaderAccountName',
     key: 'leaderAccountName',
-    width: 120,
+    width: 110,
     customRender: ({ text }) => text || '-',
   },
   {
     title: '排序',
     dataIndex: 'sortOrder',
     key: 'sortOrder',
-    width: 80,
+    width: 70,
     align: 'center',
   },
   {
     title: '状态',
     dataIndex: 'status',
     key: 'status',
-    width: 90,
+    width: 85,
     align: 'center',
   },
   {
     title: '创建时间',
     dataIndex: 'createTime',
     key: 'createTime',
-    width: 180,
+    width: 165,
   },
   {
     title: '操作',
     key: 'action',
-    width: 240,
+    width: 225,
     fixed: 'right',
   },
 ]
@@ -221,7 +229,7 @@ onMounted(() => {
           <a-button @click="fetchDeptTree">
             刷新
           </a-button>
-          <a-button type="primary" @click="openAddRoot">
+          <a-button v-if="hasAccess('101-01-02')" type="primary" @click="openAddRoot">
             新增部门
           </a-button>
         </a-space>
@@ -235,23 +243,25 @@ onMounted(() => {
         :pagination="false"
         row-key="code"
         bordered
-        :scroll="{ x: 1100 }"
+        :scroll="{ x: 'max-content' }"
       >
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'status'">
-            <a-tag :color="record.status === 1 ? 'success' : 'default'">
-              {{ record.status === 1 ? '启用' : '停用' }}
-            </a-tag>
+          <template v-if="column.key === 'code'">
+            <span class="inline-flex items-center gap-1 whitespace-nowrap">{{ record.code }}</span>
+          </template>
+          <template v-else-if="column.key === 'status'">
+            <DictTag dict-type="sys_common_status" :value="record.status" :fallback-map="statusFallbackMap" />
           </template>
           <template v-else-if="column.key === 'action'">
             <a-space :size="4">
-              <a-button type="link" size="small" @click="openAddChild(record)">
+              <a-button v-if="hasAccess('101-01-02')" type="link" size="small" @click="openAddChild(record)">
                 新增子部门
               </a-button>
-              <a-button type="link" size="small" @click="openEdit(record)">
+              <a-button v-if="hasAccess('101-01-03')" type="link" size="small" @click="openEdit(record)">
                 修改
               </a-button>
               <a-button
+                v-if="hasAccess('101-01-05')"
                 type="link"
                 size="small"
                 :disabled="record.parentCode === '0' && record.status === 1"
@@ -260,6 +270,7 @@ onMounted(() => {
                 {{ record.status === 1 ? '停用' : '启用' }}
               </a-button>
               <a-button
+                v-if="hasAccess('101-01-04')"
                 type="link"
                 size="small"
                 danger

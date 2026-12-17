@@ -4,6 +4,7 @@ import { message } from 'ant-design-vue'
 import { queryRolePermission, updateRolePermission } from '~@/api/org/role'
 
 const emit = defineEmits<(e: 'ok') => void>()
+const { hasAccess } = useAccess()
 
 const visible = ref(false)
 const loading = ref(false)
@@ -65,6 +66,7 @@ defineExpose({ open })
     v-model:open="visible"
     title="菜单功能权限"
     :confirm-loading="confirmLoading"
+    :footer="hasAccess('101-04-06') ? undefined : null"
     width="720px"
     @ok="handleOk"
     @cancel="close"

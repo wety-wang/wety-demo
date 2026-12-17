@@ -42,19 +42,16 @@ public class AppThreadLocal extends ThreadLocal<Map<String, Object>> {
     public static final String CURRENT_ACCOUNT_KEY = "CURRENT_ACCOUNT";
 
     /**
-     * 配合过滤器用于标记当前的Http Message是否需要包<br>
-     * HttpMessageConverterWrapMarkingFilter<br>
-     * MappingJackson2HttpMessageConverterWrapper<br>
-     * StringHttpMessageConverterWrapper
-     */
-    public static final String HTTP_MESSAGE_CONVERTER_WRAPPING_KEY = "HTTP_MESSAGE_CONVERTER_WRAPPING";
-
-    /**
      * 客户端IP地址访问key
      */
     public static final String CLIENT_IP_KEY = "CLIENT_IP";
 
     public static final String REQUEST_RESPONSE_KEY = "REQUEST_RESPONSE";
+
+    /**
+     * 全链路追踪 ID 存储 key。
+     */
+    public static final String TRACE_ID_KEY = "TRACE_ID";
 
     /**
      * 当前线程激活的数据权限上下文 key。
@@ -158,23 +155,15 @@ public class AppThreadLocal extends ThreadLocal<Map<String, Object>> {
         return Long.valueOf(value.toString());
     }
 
-    public void setHttpMessageConverterWrapping(Boolean shouldWrap) {
-        confirmBindingExists();
-        getInstance().get().put(HTTP_MESSAGE_CONVERTER_WRAPPING_KEY, shouldWrap);
-    }
-
-    public Boolean getHttpMessageConverterWrapping() {
-        confirmBindingExists();
-        Object value = getInstance().get().get(HTTP_MESSAGE_CONVERTER_WRAPPING_KEY);
-        if (value == null) {
-            return false;
-        }
-        return (Boolean) value;
-    }
-
+    /**
+     * 绑定当前线程的认证账号（允许覆盖已有值，传入 null 时清除）。
+     *
+     * @param accountEntity 账号实体
+     */
     public <A> void putCurrentAccount(A accountEntity) {
         confirmBindingExists();
-        if (getInstance().get().get(CURRENT_ACCOUNT_KEY) != null) {
+        if (accountEntity == null) {
+            getInstance().get().remove(CURRENT_ACCOUNT_KEY);
             return;
         }
         getInstance().get().put(CURRENT_ACCOUNT_KEY, accountEntity);
@@ -273,6 +262,34 @@ public class AppThreadLocal extends ThreadLocal<Map<String, Object>> {
             return (DataScopeContext) value;
         }
         return null;
+    }
+
+    /**
+     * 设置当前请求的全链路追踪 ID。
+     *
+     * @param traceId 追踪 ID
+     */
+    public void setTraceId(String traceId) {
+        confirmBindingExists();
+        if (traceId == null) {
+            getInstance().get().remove(TRACE_ID_KEY);
+            return;
+        }
+        getInstance().get().put(TRACE_ID_KEY, traceId);
+    }
+
+    /**
+     * 获取当前请求的全链路追踪 ID。
+     *
+     * @return 追踪 ID，未设置时返回 null
+     */
+    public String getTraceId() {
+        Map<String, Object> map = getInstance().get();
+        if (map == null) {
+            return null;
+        }
+        Object value = map.get(TRACE_ID_KEY);
+        return value != null ? value.toString() : null;
     }
 
     /**

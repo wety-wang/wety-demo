@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -21,6 +22,14 @@ public interface GeneralResourceEntityRepository extends JpaRepository<GeneralRe
     List<GeneralResourceEntity> findAllByOwnerCode(String ownerCode);
 
     Optional<GeneralResourceEntity> findByCode(String code);
+
+    /**
+     * 按资源编码集合批量查询资源实体。
+     *
+     * @param codes 资源编码集合
+     * @return 资源实体列表
+     */
+    List<GeneralResourceEntity> findAllByCodeIn(Collection<String> codes);
 
     @Modifying
     @Query(value = "update GeneralResourceEntity set ownerCode = null where ownerCode =?1")

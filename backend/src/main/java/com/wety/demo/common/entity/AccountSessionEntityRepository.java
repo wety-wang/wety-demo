@@ -16,6 +16,14 @@ public interface AccountSessionEntityRepository extends JpaRepository<AccountSes
 
     Optional<AccountSessionEntity> findFirstByAccountCodeOrderByIdDesc(String code);
 
+    /**
+     * 按会话 Token 查询最新会话记录。
+     *
+     * @param token 会话 Token
+     * @return 会话实体
+     */
+    Optional<AccountSessionEntity> findFirstByTokenOrderByIdDesc(String token);
+
     @Modifying
     @Query(value = "update AccountSessionEntity set token = :token where accountCode = :accountCode")
     void updateTokenByAccountCode(String token, String accountCode);

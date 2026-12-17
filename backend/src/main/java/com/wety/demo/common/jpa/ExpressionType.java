@@ -7,15 +7,15 @@ package com.wety.demo.common.jpa;
  * @author wety
  */
 public enum ExpressionType {
-    /** * 相等 */
+    /** 相等 */
     EQUAL,
     /** 不等于 */
     NOT_EQUAL,
-    /** * 小于 */
+    /** 小于 */
     LESS_THAN,
     /** 小于等于 */
     LESS_THAN_EQUAL,
-    /** 大约 */
+    /** 大于 */
     GREATER_THAN,
     /** 大于等于 */
     GREATER_THAN_EQUAL,
@@ -28,5 +28,10 @@ public enum ExpressionType {
     /** 对集合类型有效List */
     IN,
     /** 只能作用于List类型，并且必须有两个值 */
+    BETWEEN,
+    /**
+     * 历史拼写兼容常量，请使用 {@link #BETWEEN}。
+     */
+    @Deprecated
     BEWTEEN
 }

@@ -14,13 +14,18 @@ import com.wety.demo.common.entity.DeptEntity;
 import com.wety.demo.common.entity.DeptEntityRepository;
 import com.wety.demo.common.entity.PositionEntity;
 import com.wety.demo.common.entity.PositionEntityRepository;
+import com.wety.demo.common.entity.RoleDeptLinkEntityRepository;
 import com.wety.demo.common.entity.RoleEntity;
 import com.wety.demo.common.entity.RoleEntityRepository;
+import com.wety.demo.common.entity.RolePermissionLinkEntityRepository;
 import com.wety.demo.common.exception.CustomException;
 import com.wety.demo.common.util.SM2Utils;
 import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.datascope.DataScope;
 import com.wety.demo.core.datascope.DataScopeChecker;
+import com.wety.demo.core.datascope.DataScopeContext;
+import com.wety.demo.core.datascope.DataScopeEnum;
+import com.wety.demo.core.datascope.DataScopeResolver;
 import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.organization.dto.AccountCriteriaQuery;
 import com.wety.demo.module.organization.dto.OrgUserAddDTO;
@@ -29,6 +34,7 @@ import com.wety.demo.module.organization.dto.OrgUserResetPasswordDTO;
 import com.wety.demo.module.organization.dto.OrgUserStatusUpdateDTO;
 import com.wety.demo.module.organization.dto.OrgUserUpdateDTO;
 import com.wety.demo.module.organization.vo.OrgUserInfoVO;
+import com.wety.demo.module.system.service.SysConfigService;
 import com.wety.demo.module.user.constant.AccountTypeConst;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -38,6 +44,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
@@ -71,6 +78,17 @@ public class OrgUserService {
     /** 禁用状态。 */
     private static final Integer ACCOUNT_DISABLED = GlobalConst.YESI;
 
+    /** 密码最小长度默认值与安全下限。 */
+    private static final int PASSWORD_MIN_LENGTH = 6;
+
+    /** 密码最大长度上限。 */
+    private static final int PASSWORD_MAX_LENGTH = 32;
+
+    /** 分页查询允许排序字段白名单。 */
+    private static final Set<String> ALLOWED_SORT_COLUMNS = Set.of(
+            "id", "code", "loginName", "userName", "disabled", "createTime", "updateTime"
+    );
+
     @Resource
     private AccountEntityRepository accountEntityRepository;
 
@@ -93,10 +111,25 @@ public class OrgUserService {
     private AccountRoleLinkEntityRepository accountRoleLinkEntityRepository;
 
     @Resource
+    private RolePermissionLinkEntityRepository rolePermissionLinkEntityRepository;
+
+    @Resource
+    private RoleDeptLinkEntityRepository roleDeptLinkEntityRepository;
+
+    @Resource
     private AccountSessionEntityRepository accountSessionEntityRepository;
 
     @Resource
     private DataScopeChecker dataScopeChecker;
+
+    @Resource
+    private DataScopeResolver dataScopeResolver;
+
+    @Resource
+    private PasswordEncoder passwordEncoder;
+
+    @Resource
+    private SysConfigService sysConfigService;
 
     /**
      * 分页查询用户列表（受数据权限引擎自动过滤）。
@@ -107,6 +140,7 @@ public class OrgUserService {
     @DataScope(deptField = "primaryDeptCode", userField = "code")
     public Page<OrgUserInfoVO> listPageable(OrgUserPageQueryDTO queryDTO) {
         Pageable pageable = queryDTO.getPageableWithDefault(
+                ALLOWED_SORT_COLUMNS,
                 new Sort.Order(Sort.Direction.DESC, GlobalConst.SORT_CREATE_TIME),
                 new Sort.Order(Sort.Direction.DESC, "id")
         );
@@ -220,6 +254,10 @@ public class OrgUserService {
         if (!isSuperAdmin(currentAccount)) {
             dataScopeChecker.assertAccessible(primaryDeptCode, null);
         }
+        Set<String> normalizedRoleCodes = normalizeCodeList(addDTO.getRoleCodes());
+        if (!isSuperAdmin(currentAccount) && !normalizedRoleCodes.isEmpty()) {
+            assertAssignableRoles(currentAccount, normalizedRoleCodes);
+        }
 
         Integer disabled = normalizeDisabled(addDTO.getDisabled(), ACCOUNT_ENABLED);
         String encodedPassword = encodeDecryptedPassword(addDTO.getPassword());
@@ -285,6 +323,26 @@ public class OrgUserService {
             dataScopeChecker.assertAccessible(primaryDeptCode, entity.getCode());
         }
 
+        boolean isSelfUpdate = currentAccount != null && entity.getCode().equals(currentAccount.getCode());
+        Set<String> normalizedRoleCodes = normalizeCodeList(updateDTO.getRoleCodes());
+        if (!isSuperAdmin(currentAccount)) {
+            if (isSelfUpdate) {
+                // 非超管修改自身信息时，禁止篡改自身角色列表；未传或保持一致时保留原角色
+                if (updateDTO.getRoleCodes() != null) {
+                    List<String> existingRoleCodes = accountRoleLinkEntityRepository
+                            .findDistinctRoleCodesByAccountCode(entity.getCode());
+                    Set<String> existingSet = existingRoleCodes == null
+                            ? Collections.emptySet()
+                            : new LinkedHashSet<>(existingRoleCodes);
+                    if (!existingSet.equals(normalizedRoleCodes)) {
+                        throw new CustomException("禁止修改当前登录账号的角色");
+                    }
+                }
+            } else if (!normalizedRoleCodes.isEmpty()) {
+                assertAssignableRoles(currentAccount, normalizedRoleCodes);
+            }
+        }
+
         Date now = new Date();
         entity.setUserName(updateDTO.getUserName().trim());
         entity.setEmail(StringUtils.trimToNull(updateDTO.getEmail()));
@@ -293,10 +351,12 @@ public class OrgUserService {
         entity.setUpdateTime(now);
         accountEntityRepository.save(entity);
 
-        // 全量覆盖主部门、岗位及角色关联
+        // 同步主部门、岗位及角色关联（非超管修改自身时跳过角色覆盖，防止自提权）
         syncPrimaryDeptLink(entity.getCode(), primaryDeptCode, now);
         syncPositionLinks(entity.getCode(), updateDTO.getPositionCodes(), now);
-        syncRoleLinks(entity.getCode(), updateDTO.getRoleCodes());
+        if (isSuperAdmin(currentAccount) || !isSelfUpdate) {
+            syncRoleLinks(entity.getCode(), updateDTO.getRoleCodes());
+        }
 
         log.info("修改用户成功，code: {}, primaryDeptCode: {}", code, primaryDeptCode);
     }
@@ -505,22 +565,42 @@ public class OrgUserService {
     }
 
     /**
-     * 同步账号主部门关联记录。
+     * 同步账号主部门关联记录（保留兼职部门 primaryFlag=0 与 leaderFlag，如新主部门原为兼职则直接提升为主部门）。
      */
     private void syncPrimaryDeptLink(String accountCode, String primaryDeptCode, Date now) {
-        accountDeptLinkEntityRepository.deleteByAccountCode(accountCode);
-        accountDeptLinkEntityRepository.flush();
-
-        AccountDeptLinkEntity deptLink = new AccountDeptLinkEntity();
-        deptLink.setCode(UUIDGenerator.generatorUUID());
-        deptLink.setAccountCode(accountCode);
-        deptLink.setDeptCode(primaryDeptCode);
-        deptLink.setPrimaryFlag(GlobalConst.YESI);
-        deptLink.setLeaderFlag(GlobalConst.NOT);
-        deptLink.setCreateTime(now);
-        deptLink.setUpdateTime(now);
-        deptLink.setDeleted(GlobalConst.NOT);
-        accountDeptLinkEntityRepository.save(deptLink);
+        List<AccountDeptLinkEntity> existingLinks = accountDeptLinkEntityRepository
+                .findAllByAccountCodeAndDeleted(accountCode, GlobalConst.NOT);
+        AccountDeptLinkEntity targetLink = null;
+        List<AccountDeptLinkEntity> oldPrimaryLinks = new ArrayList<>();
+        if (!CollectionUtils.isEmpty(existingLinks)) {
+            for (AccountDeptLinkEntity link : existingLinks) {
+                if (primaryDeptCode.equals(link.getDeptCode())) {
+                    targetLink = link;
+                } else if (GlobalConst.YESI.equals(link.getPrimaryFlag())) {
+                    oldPrimaryLinks.add(link);
+                }
+            }
+        }
+        if (!oldPrimaryLinks.isEmpty()) {
+            accountDeptLinkEntityRepository.deleteAll(oldPrimaryLinks);
+            accountDeptLinkEntityRepository.flush();
+        }
+        if (targetLink != null) {
+            targetLink.setPrimaryFlag(GlobalConst.YESI);
+            targetLink.setUpdateTime(now);
+            accountDeptLinkEntityRepository.save(targetLink);
+        } else {
+            AccountDeptLinkEntity deptLink = new AccountDeptLinkEntity();
+            deptLink.setCode(UUIDGenerator.generatorUUID());
+            deptLink.setAccountCode(accountCode);
+            deptLink.setDeptCode(primaryDeptCode);
+            deptLink.setPrimaryFlag(GlobalConst.YESI);
+            deptLink.setLeaderFlag(GlobalConst.NOT);
+            deptLink.setCreateTime(now);
+            deptLink.setUpdateTime(now);
+            deptLink.setDeleted(GlobalConst.NOT);
+            accountDeptLinkEntityRepository.save(deptLink);
+        }
     }
 
     /**
@@ -559,6 +639,7 @@ public class OrgUserService {
      */
     private void syncRoleLinks(String accountCode, List<String> roleCodes) {
         accountRoleLinkEntityRepository.deleteByAccountCode(accountCode);
+        accountRoleLinkEntityRepository.flush();
 
         Set<String> normalizedCodes = normalizeCodeList(roleCodes);
         if (normalizedCodes.isEmpty()) {
@@ -577,6 +658,82 @@ public class OrgUserService {
             links.add(link);
         }
         accountRoleLinkEntityRepository.saveAll(links);
+    }
+
+    /**
+     * 校验非超管操作人拟分配的角色未超出其自身功能权限及数据权限范围，防止角色垂直越权。
+     */
+    private void assertAssignableRoles(AccountEntity operator, Set<String> targetRoleCodes) {
+        if (operator == null || StringUtils.isBlank(operator.getCode())) {
+            throw new CustomException("未登录或无权分配角色", 401);
+        }
+        List<RoleEntity> targetRoles = roleEntityRepository.findByCodeInAndDeleted(targetRoleCodes, GlobalConst.NOT);
+        if (targetRoles.size() != targetRoleCodes.size()) {
+            throw new CustomException("存在无效或已删除的角色编码");
+        }
+
+        List<String> opRoleCodes = accountRoleLinkEntityRepository.findDistinctRoleCodesByAccountCode(operator.getCode());
+        if (CollectionUtils.isEmpty(opRoleCodes)) {
+            throw new CustomException("当前账号未绑定角色，无权分配目标角色");
+        }
+        List<RoleEntity> opRoles = roleEntityRepository.findByCodeInAndDeleted(opRoleCodes, GlobalConst.NOT);
+        if (CollectionUtils.isEmpty(opRoles)) {
+            throw new CustomException("当前账号无有效角色，无权分配目标角色");
+        }
+
+        List<String> opPermissionCodes = rolePermissionLinkEntityRepository.findPermissionCodesByRoleCodeIn(opRoleCodes);
+        Set<String> opPermissionSet = opPermissionCodes == null ? Collections.emptySet() : new HashSet<>(opPermissionCodes);
+
+        boolean opHasAllScope = false;
+        boolean opHasDeptAndChildScope = false;
+        boolean opHasDeptScope = false;
+        for (RoleEntity opRole : opRoles) {
+            DataScopeEnum opScope = DataScopeEnum.fromCode(opRole.getDataScope());
+            if (opScope == DataScopeEnum.ALL) {
+                opHasAllScope = true;
+            } else if (opScope == DataScopeEnum.DEPT_AND_CHILD) {
+                opHasDeptAndChildScope = true;
+                opHasDeptScope = true;
+            } else if (opScope == DataScopeEnum.DEPT) {
+                opHasDeptScope = true;
+            }
+        }
+
+        DataScopeContext opDataScopeContext = null;
+        for (RoleEntity targetRole : targetRoles) {
+            // 1. 目标角色的功能权限必须全部包含在操作人自身权限集合内
+            List<String> targetPerms = rolePermissionLinkEntityRepository.findPermissionCodesByRoleCode(targetRole.getCode());
+            if (!CollectionUtils.isEmpty(targetPerms) && !opPermissionSet.containsAll(targetPerms)) {
+                throw new CustomException("无权分配超出自身功能权限的角色: " + targetRole.getName());
+            }
+            // 2. 目标角色的数据权限范围不能大于操作人自身的数据权限范围
+            if (opHasAllScope) {
+                continue;
+            }
+            DataScopeEnum targetScope = DataScopeEnum.fromCode(targetRole.getDataScope());
+            if (targetScope == DataScopeEnum.ALL) {
+                throw new CustomException("无权分配超出自身数据权限范围的角色: " + targetRole.getName());
+            }
+            if (targetScope == DataScopeEnum.DEPT_AND_CHILD && !opHasDeptAndChildScope) {
+                throw new CustomException("无权分配超出自身数据权限范围的角色: " + targetRole.getName());
+            }
+            if (targetScope == DataScopeEnum.DEPT && !opHasDeptScope) {
+                throw new CustomException("无权分配超出自身数据权限范围的角色: " + targetRole.getName());
+            }
+            if (targetScope == DataScopeEnum.CUSTOM) {
+                List<String> targetDeptCodes = roleDeptLinkEntityRepository
+                        .findDistinctDeptCodesByRoleCodeAndDeleted(targetRole.getCode(), GlobalConst.NOT);
+                if (!CollectionUtils.isEmpty(targetDeptCodes)) {
+                    if (opDataScopeContext == null) {
+                        opDataScopeContext = dataScopeResolver.resolve(operator, "primaryDeptCode", "code");
+                    }
+                    if (!opDataScopeContext.isAll()
+                            && !opDataScopeContext.getAllowedDeptCodes().containsAll(targetDeptCodes)) {
+                        throw new CustomException("无权分配超出自身部门范围的自定义角色: " + targetRole.getName());
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -609,7 +766,24 @@ public class OrgUserService {
         if (StringUtils.isBlank(rawPassword)) {
             throw new CustomException("密码不能为空");
         }
-        return new BCryptPasswordEncoder().encode(rawPassword);
+        int minLength = getPasswordMinLength();
+        if (rawPassword.length() < minLength || rawPassword.length() > PASSWORD_MAX_LENGTH) {
+            throw new CustomException("密码长度必须在" + minLength + "到" + PASSWORD_MAX_LENGTH + "位之间");
+        }
+        PasswordEncoder encoder = passwordEncoder != null ? passwordEncoder : new BCryptPasswordEncoder();
+        return encoder.encode(rawPassword);
+    }
+
+    private int getPasswordMinLength() {
+        if (sysConfigService == null) {
+            return PASSWORD_MIN_LENGTH;
+        }
+        return sysConfigService.getIntValue(
+                SysConfigService.KEY_PASSWORD_MIN_LENGTH,
+                PASSWORD_MIN_LENGTH,
+                PASSWORD_MIN_LENGTH,
+                PASSWORD_MAX_LENGTH
+        );
     }
 
     /**

@@ -6,6 +6,7 @@ import com.wety.demo.common.entity.AccountEntity;
 import com.wety.demo.common.entity.AccountEntityRepository;
 import com.wety.demo.common.entity.DeptEntity;
 import com.wety.demo.common.entity.DeptEntityRepository;
+import com.wety.demo.common.entity.RoleDeptLinkEntityRepository;
 import com.wety.demo.common.exception.CustomException;
 import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.organization.dto.DeptAddDTO;
@@ -44,6 +45,9 @@ class DeptServiceTest {
 
     @Mock
     private AccountDeptLinkEntityRepository accountDeptLinkEntityRepository;
+
+    @Mock
+    private RoleDeptLinkEntityRepository roleDeptLinkEntityRepository;
 
     @InjectMocks
     private DeptService deptService;
@@ -184,6 +188,25 @@ class DeptServiceTest {
 
         CustomException ex = assertThrows(CustomException.class, () -> deptService.delete("dept-a"));
         assertTrue(ex.getMessage().contains("用户"));
+    }
+
+    @Test
+    void delete_shouldCleanRoleDeptLinksWhenDeleted() {
+        DeptEntity dept = buildDept("dept-a", "dept-root", "0,dept-root,", "部门A");
+        when(deptEntityRepository.findByCodeAndDeleted("dept-a", GlobalConst.NOT))
+                .thenReturn(Optional.of(dept));
+        when(deptEntityRepository.existsByParentCodeAndDeleted("dept-a", GlobalConst.NOT))
+                .thenReturn(false);
+        when(accountEntityRepository.existsByPrimaryDeptCodeAndDeleted("dept-a", GlobalConst.NOT))
+                .thenReturn(false);
+        when(accountDeptLinkEntityRepository.existsByDeptCodeAndDeleted("dept-a", GlobalConst.NOT))
+                .thenReturn(false);
+
+        deptService.delete("dept-a");
+
+        assertEquals(GlobalConst.YESI, dept.getDeleted());
+        verify(deptEntityRepository).save(dept);
+        verify(roleDeptLinkEntityRepository).deleteByDeptCode("dept-a");
     }
 
     private DeptEntity buildDept(String code, String parentCode, String ancestors, String name) {

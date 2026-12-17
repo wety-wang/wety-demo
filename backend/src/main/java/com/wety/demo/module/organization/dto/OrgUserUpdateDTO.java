@@ -1,6 +1,8 @@
 package com.wety.demo.module.organization.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 import java.util.List;
 
@@ -11,22 +13,30 @@ import java.util.List;
 public class OrgUserUpdateDTO {
 
     /** 账号业务编码。 */
+    @NotBlank(message = "用户编码不能为空")
+    @Size(max = 40, message = "用户编码长度不能超过40")
     @Schema(description = "账号业务编码", requiredMode = Schema.RequiredMode.REQUIRED)
     private String code;
 
     /** 姓名。 */
+    @NotBlank(message = "用户姓名不能为空")
+    @Size(max = 64, message = "用户姓名长度不能超过64")
     @Schema(description = "用户姓名", requiredMode = Schema.RequiredMode.REQUIRED)
     private String userName;
 
     /** 邮箱。 */
+    @Size(max = 100, message = "邮箱长度不能超过100")
     @Schema(description = "邮箱")
     private String email;
 
     /** 手机号。 */
+    @Size(max = 32, message = "手机号长度不能超过32")
     @Schema(description = "手机号")
     private String phoneNumber;
 
     /** 主部门编码。 */
+    @NotBlank(message = "主部门编码不能为空")
+    @Size(max = 40, message = "主部门编码长度不能超过40")
     @Schema(description = "主部门编码", requiredMode = Schema.RequiredMode.REQUIRED)
     private String primaryDeptCode;
 

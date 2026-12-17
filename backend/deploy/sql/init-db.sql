@@ -36,7 +36,7 @@ CREATE TABLE `dept`
 
 -- 初始化根部门
 INSERT INTO `dept` (`code`, `parent_code`, `ancestors`, `name`, `sort_order`, `leader_account_code`, `status`, `deleted`)
-VALUES ('dept-root', '0', '0,', '总部', 0, '02ffc1b76b3f408583fcbdf802b68303', 1, 0);
+VALUES ('dept-root', '0', '0,', '总部', 0, 'admin', 1, 0);
 
 -- --------------------------------------岗位信息表--------------------------------------
 DROP TABLE IF EXISTS `position`;
@@ -93,7 +93,7 @@ CREATE TABLE `account`
 -- 添加初始管理员账户（admin/123456）
 INSERT INTO `account` (`code`, `login_name`, `user_name`, `password`, `disabled`, `email`, `phone_number`, `type`,
                        `primary_dept_code`, `super_admin`, `deleted`)
-VALUES ('02ffc1b76b3f408583fcbdf802b68303', 'admin', '系统管理员',
+VALUES ('admin', 'admin', '系统管理员',
         '$2a$10$YyspNwNPaOMpKBfVYQUfyeXw5fagDYpSBdVkUoFdIlJJ2zw.b6K6u', 0, NULL, NULL, 'admin',
         'dept-root', 1, 0);
 
@@ -120,7 +120,7 @@ CREATE TABLE `account_dept_link`
 
 -- 将初始管理员关联至根部门
 INSERT INTO `account_dept_link` (`code`, `account_code`, `dept_code`, `primary_flag`, `leader_flag`, `deleted`)
-VALUES ('adl-admin-root', '02ffc1b76b3f408583fcbdf802b68303', 'dept-root', 1, 1, 0);
+VALUES ('adl-admin-root', 'admin', 'dept-root', 1, 1, 0);
 
 -- --------------------------------------账号岗位关联表--------------------------------------
 DROP TABLE IF EXISTS `account_position_link`;
@@ -151,7 +151,8 @@ CREATE TABLE `account_session`
     `create_time`  datetime   NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `update_time`  datetime   NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '修改时间',
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_account_code` (`account_code`) USING BTREE
+    UNIQUE KEY `uk_account_code` (`account_code`) USING BTREE,
+    KEY `idx_account_session_token` (`token`(64)) USING BTREE
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_general_ci COMMENT ='账户session表';
@@ -253,9 +254,9 @@ CREATE TABLE `operation_audit_log`
     `model_name`         varchar(255) COMMENT '所属模块',
     `path`               varchar(255) COMMENT '请求路径',
     `http_method`        varchar(255) COMMENT 'HTTP方法',
-    `query_string`       varchar(255) COMMENT 'Query字符串',
-    `user_agent`         varchar(255) COMMENT 'User-Agent',
-    `referer`            varchar(255) COMMENT 'Referer',
+    `query_string`       varchar(2048) COMMENT 'Query字符串',
+    `user_agent`         varchar(2048) COMMENT 'User-Agent',
+    `referer`            varchar(1024) COMMENT 'Referer',
     `request_id`         varchar(255) COMMENT '请求ID',
     `account_code`       varchar(255) COMMENT '登录账号的code',
     `account_login_name` varchar(255) COMMENT '登录账号登录名',
@@ -294,3 +295,96 @@ CREATE TABLE `general_resource`
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_general_ci COMMENT ='文件资源表，用于统一记录系统中的资源，例如上传的图片';
+
+-- --------------------------------------数据字典类型表--------------------------------------
+DROP TABLE IF EXISTS `sys_dict_type`;
+CREATE TABLE `sys_dict_type`
+(
+    `id`          bigint(20)   NOT NULL AUTO_INCREMENT COMMENT '数据库主键',
+    `code`        varchar(40)  NOT NULL COMMENT '业务唯一标识',
+    `dict_type`   varchar(64)  NOT NULL COMMENT '字典类型编码',
+    `dict_name`   varchar(100) NOT NULL COMMENT '字典类型名称',
+    `status`      tinyint(1)   NOT NULL DEFAULT 1 COMMENT '状态：1-启用，0-停用',
+    `remark`      varchar(500)          DEFAULT NULL COMMENT '备注',
+    `create_user` varchar(40)           DEFAULT NULL COMMENT '创建人业务编码',
+    `update_user` varchar(40)           DEFAULT NULL COMMENT '更新人业务编码',
+    `create_time` datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `update_time` datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    `deleted`     tinyint(1)   NOT NULL DEFAULT 0 COMMENT '是否删除：0-否，1-是',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_sys_dict_type_code` (`code`) USING BTREE,
+    KEY `idx_sys_dict_type_type` (`dict_type`) USING BTREE,
+    KEY `idx_sys_dict_type_deleted_status` (`deleted`, `status`) USING BTREE
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_general_ci COMMENT ='数据字典类型表';
+
+INSERT INTO `sys_dict_type` (`code`, `dict_type`, `dict_name`, `status`, `remark`, `deleted`)
+VALUES ('dt-sys-common-status', 'sys_common_status', '通用状态', 1, '通用启用/停用状态', 0),
+       ('dt-sys-account-disabled', 'sys_account_disabled', '账号状态', 1, '账号正常/禁用状态', 0),
+       ('dt-sys-data-scope', 'sys_data_scope', '数据权限范围', 1, '角色数据权限范围枚举', 0);
+
+-- --------------------------------------数据字典项表--------------------------------------
+DROP TABLE IF EXISTS `sys_dict_item`;
+CREATE TABLE `sys_dict_item`
+(
+    `id`          bigint(20)   NOT NULL AUTO_INCREMENT COMMENT '数据库主键',
+    `code`        varchar(40)  NOT NULL COMMENT '业务唯一标识',
+    `dict_type`   varchar(64)  NOT NULL COMMENT '所属字典类型编码',
+    `item_label`  varchar(100) NOT NULL COMMENT '字典项展示标签',
+    `item_value`  varchar(100) NOT NULL COMMENT '字典项值',
+    `sort_order`  int(11)      NOT NULL DEFAULT 0 COMMENT '排序号，升序排列',
+    `status`      tinyint(1)   NOT NULL DEFAULT 1 COMMENT '状态：1-启用，0-停用',
+    `tag_type`    varchar(32)           DEFAULT NULL COMMENT '前端标签样式（success/warning/error/info/default）',
+    `remark`      varchar(500)          DEFAULT NULL COMMENT '备注',
+    `create_user` varchar(40)           DEFAULT NULL COMMENT '创建人业务编码',
+    `update_user` varchar(40)           DEFAULT NULL COMMENT '更新人业务编码',
+    `create_time` datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `update_time` datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    `deleted`     tinyint(1)   NOT NULL DEFAULT 0 COMMENT '是否删除：0-否，1-是',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_sys_dict_item_code` (`code`) USING BTREE,
+    KEY `idx_sys_dict_item_type_deleted` (`dict_type`, `deleted`) USING BTREE
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_general_ci COMMENT ='数据字典项表';
+
+INSERT INTO `sys_dict_item` (`code`, `dict_type`, `item_label`, `item_value`, `sort_order`, `status`, `tag_type`, `remark`, `deleted`)
+VALUES ('di-common-status-1', 'sys_common_status', '启用', '1', 1, 1, 'success', '启用状态', 0),
+       ('di-common-status-0', 'sys_common_status', '停用', '0', 2, 1, 'error', '停用状态', 0),
+       ('di-account-disabled-0', 'sys_account_disabled', '正常', '0', 1, 1, 'success', '账号正常', 0),
+       ('di-account-disabled-1', 'sys_account_disabled', '禁用', '1', 2, 1, 'error', '账号已禁用', 0),
+       ('di-data-scope-1', 'sys_data_scope', '全部数据权限', '1', 1, 1, 'info', '可查看全部数据', 0),
+       ('di-data-scope-2', 'sys_data_scope', '自定义部门数据权限', '2', 2, 1, 'info', '按自定义部门范围查看数据', 0),
+       ('di-data-scope-3', 'sys_data_scope', '本部门数据权限', '3', 3, 1, 'default', '仅查看本部门数据', 0),
+       ('di-data-scope-4', 'sys_data_scope', '本部门及以下数据权限', '4', 4, 1, 'default', '查看本部门及子部门数据', 0),
+       ('di-data-scope-5', 'sys_data_scope', '仅本人数据权限', '5', 5, 1, 'warning', '仅查看本人创建或归属数据', 0);
+
+-- --------------------------------------系统参数配置表--------------------------------------
+DROP TABLE IF EXISTS `sys_config`;
+CREATE TABLE `sys_config`
+(
+    `id`           bigint(20)    NOT NULL AUTO_INCREMENT COMMENT '数据库主键',
+    `code`         varchar(40)   NOT NULL COMMENT '业务唯一标识',
+    `config_key`   varchar(100)  NOT NULL COMMENT '参数键名',
+    `config_name`  varchar(100)  NOT NULL COMMENT '参数名称',
+    `config_value` varchar(2000) NOT NULL COMMENT '参数键值',
+    `config_type`  varchar(32)   NOT NULL DEFAULT 'STRING' COMMENT '参数类型：STRING/NUMBER/BOOLEAN/JSON',
+    `built_in`     tinyint(1)    NOT NULL DEFAULT 0 COMMENT '是否系统内置：1-是（禁止删除），0-否',
+    `remark`       varchar(500)           DEFAULT NULL COMMENT '备注',
+    `create_user`  varchar(40)            DEFAULT NULL COMMENT '创建人业务编码',
+    `update_user`  varchar(40)            DEFAULT NULL COMMENT '更新人业务编码',
+    `create_time`  datetime      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `update_time`  datetime      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    `deleted`      tinyint(1)    NOT NULL DEFAULT 0 COMMENT '是否删除：0-否，1-是',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_sys_config_code` (`code`) USING BTREE,
+    KEY `idx_sys_config_key_deleted` (`config_key`, `deleted`) USING BTREE
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4
+  COLLATE = utf8mb4_general_ci COMMENT ='系统参数配置表';
+
+INSERT INTO `sys_config` (`code`, `config_key`, `config_name`, `config_value`, `config_type`, `built_in`, `remark`, `deleted`)
+VALUES ('cfg-sys-site-name', 'sys.site.name', '系统名称', 'Wety Admin', 'STRING', 1, '系统展示名称', 0),
+       ('cfg-sys-login-captcha', 'sys.login.captcha.enabled', '登录验证码开关', 'true', 'BOOLEAN', 1, '是否开启登录图形验证码校验', 0),
+       ('cfg-sys-pwd-min-len', 'sys.password.minLength', '密码最小长度', '6', 'NUMBER', 1, '用户密码最小长度限制', 0);

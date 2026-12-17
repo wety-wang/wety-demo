@@ -1,158 +1,150 @@
 <script setup lang="ts">
-import { ApartmentOutlined, AuditOutlined, HomeOutlined, PlusOutlined } from '@ant-design/icons-vue'
-import { nextTick, reactive, ref } from 'vue'
-import rightContent from './components/right-content.vue'
+import {
+  ApartmentOutlined,
+  IdcardOutlined,
+  MailOutlined,
+  PhoneOutlined,
+  SafetyCertificateOutlined,
+  UserOutlined,
+} from '@ant-design/icons-vue'
+import ChangePasswordModal from '~@/components/change-password-modal/index.vue'
 
-const inputRef = ref()
-const state = reactive({
-  tags: ['专注', '坚持', '很有想法', '执行力强', '乐观'],
-  inputVisible: false,
-  inputValue: '',
+const router = useRouter()
+const userStore = useUserStore()
+const { userInfo, isSuperAdmin } = storeToRefs(userStore)
+const changePasswordModalRef = ref<InstanceType<typeof ChangePasswordModal> | null>(null)
+
+const displayName = computed(() => userInfo.value?.nickname || userInfo.value?.username || '未登录用户')
+const loginName = computed(() => userInfo.value?.username || '-')
+const accountId = computed(() => (userInfo.value?.id ? String(userInfo.value.id) : '-'))
+const identityLabel = computed(() => (isSuperAdmin.value ? '超级管理员' : '普通账号'))
+const deptName = computed(() => userInfo.value?.primaryDeptName || '未分配部门')
+const email = computed(() => userInfo.value?.email || '未绑定')
+const phoneNumber = computed(() => userInfo.value?.phoneNumber || '未绑定')
+const roleList = computed(() => {
+  const raw = userInfo.value?.roleNames
+  if (!raw)
+    return []
+  return raw.split(/[,，]/).map(s => s.trim()).filter(Boolean)
 })
-
-function handleClose(removedTag: string) {
-  const tags = state.tags.filter(tag => tag !== removedTag)
-  state.tags = tags
-}
-
-function showInput() {
-  state.inputVisible = true
-  nextTick(() => {
-    inputRef.value.focus()
-  })
-}
-
-function handleInputConfirm() {
-  const inputValue = state.inputValue
-  let tags = state.tags
-  if (inputValue && !tags.includes(inputValue))
-    tags = [...tags, inputValue]
-
-  Object.assign(state, {
-    tags,
-    inputVisible: false,
-    inputValue: '',
-  })
-}
-
-interface ITeamDataItem {
-  name: string
-  link: string
-}
-
-const teamData = ref<ITeamDataItem[]>([
-  {
-    name: 'Antdv Pro',
-    link: '/logo.svg',
-  },
-  {
-    name: '学习小组',
-    link: 'https://gw.alipayobjects.com/zos/rmsportal/WdGqmHpayyMjiEhcKoVE.png',
-  },
-  {
-    name: '工作小组',
-    link: 'https://gw.alipayobjects.com/zos/rmsportal/ComBAopevLwENQdKWiIn.png',
-  },
-  {
-    name: '设计团队',
-    link: 'https://gw.alipayobjects.com/zos/rmsportal/kZzEzemZyKLKFsojXItE.png',
-  },
-])
 </script>
 
 <template>
-  <div class="gutter-example">
+  <page-container>
     <a-row :gutter="24">
-      <a-col :span="7">
-        <a-card>
-          <div class="flex justify-center">
-            <a-avatar :size="86">
+      <a-col :xs="24" :lg="8" style="margin-bottom: 16px;">
+        <a-card :bordered="false">
+          <div class="flex flex-col items-center pt-2">
+            <a-avatar :size="86" :src="userInfo?.avatar || undefined">
               <template #icon>
-                <img src="https://gw.alipayobjects.com/zos/rmsportal/BiazfanxmamNRoxxVxka.png" alt="">
+                <UserOutlined />
               </template>
             </a-avatar>
-          </div>
-          <div class="flex flex-col items-center justify-center mt-5">
-            <span class="font-bold text-16px">超级管理员</span>
-            <span>好好学习, 天天向上</span>
-          </div>
-          <div class="p-8">
-            <p>
-              <span class="mr-2">
-                <AuditOutlined />
-              </span>
-              <span>
-                程序员
-              </span>
-            </p>
-            <p>
-              <span class="mr-2">
-                <ApartmentOutlined />
-              </span>
-              <span>
-                蚂蚁金服－某某某事业群－某某平台部－某某技术部－UED
-              </span>
-            </p>
-            <p>
-              <span class="mr-2">
-                <HomeOutlined />
-              </span>
-              <span>
-                广东省广州市
-              </span>
-            </p>
-          </div>
-          <div>
-            <!-- 区域标签标题 -->
-            <p>标签</p>
-            <template v-for="(tag, index) in state.tags" :key="tag">
-              <a-tooltip v-if="tag.length > 20" :title="tag">
-                <a-tag :closable="index !== 0" @close="handleClose(tag)">
-                  {{ `${tag.slice(0, 20)}...` }}
-                </a-tag>
-              </a-tooltip>
-              <a-tag v-else :closable="index !== 0" @close="handleClose(tag)">
-                {{ tag }}
+            <div class="mt-4 flex items-center gap-2">
+              <span class="font-bold text-18px">{{ displayName }}</span>
+              <a-tag :color="isSuperAdmin ? 'gold' : 'blue'">
+                {{ identityLabel }}
               </a-tag>
-            </template>
-            <a-input
-              v-if="state.inputVisible"
-              ref="inputRef"
-              v-model:value="state.inputValue"
-              type="text"
-              size="small"
-              :style="{ width: '78px' }"
-              @blur="handleInputConfirm"
-              @keyup.enter="handleInputConfirm"
-            />
-            <a-tag v-else style="border-style: dashed" @click="showInput">
-              <PlusOutlined />
-            </a-tag>
-          </div>
-          <div class="mt-10">
-            <!-- 团队标题 -->
-            <p>团队</p>
-            <div class="flex flex-wrap justify-between">
-              <span v-for="(item, index) in teamData" :key="index" class="flex items-center w-120px mb-5">
-                <a-avatar :size="26" class="mr-2">
-                  <template #icon>
-                    <img :src="item.link" alt="">
-                  </template>
-                </a-avatar>
-                <span>{{ item.name }}</span>
-              </span>
             </div>
+            <span class="mt-1 text-[var(--text-color-1)]">登录名：{{ loginName }}</span>
+          </div>
+
+          <a-divider />
+
+          <div class="space-y-3 px-2">
+            <div class="flex items-start gap-2">
+              <SafetyCertificateOutlined class="mt-1 shrink-0 text-[var(--text-color-1)]" />
+              <span class="shrink-0 whitespace-nowrap text-[var(--text-color-1)]">账号身份：</span>
+              <span class="min-w-0 flex-1 break-all">{{ identityLabel }}</span>
+            </div>
+            <div class="flex items-start gap-2">
+              <ApartmentOutlined class="mt-1 shrink-0 text-[var(--text-color-1)]" />
+              <span class="shrink-0 whitespace-nowrap text-[var(--text-color-1)]">主属部门：</span>
+              <span class="min-w-0 flex-1 break-all">{{ deptName }}</span>
+            </div>
+            <div class="flex items-start gap-2">
+              <MailOutlined class="mt-1 shrink-0 text-[var(--text-color-1)]" />
+              <span class="shrink-0 whitespace-nowrap text-[var(--text-color-1)]">联系邮箱：</span>
+              <span class="min-w-0 flex-1 break-all">{{ email }}</span>
+            </div>
+            <div class="flex items-start gap-2">
+              <PhoneOutlined class="mt-1 shrink-0 text-[var(--text-color-1)]" />
+              <span class="shrink-0 whitespace-nowrap text-[var(--text-color-1)]">联系电话：</span>
+              <span class="min-w-0 flex-1 break-all">{{ phoneNumber }}</span>
+            </div>
+            <div class="flex items-start gap-2">
+              <IdcardOutlined class="mt-1 shrink-0 text-[var(--text-color-1)]" />
+              <span class="shrink-0 whitespace-nowrap text-[var(--text-color-1)]">账号编码：</span>
+              <span class="min-w-0 flex-1 break-all">{{ accountId }}</span>
+            </div>
+          </div>
+
+          <a-divider />
+
+          <div class="px-2">
+            <div class="mb-2 font-medium">
+              所属角色
+            </div>
+            <div v-if="roleList.length" class="flex flex-wrap gap-2">
+              <a-tag v-for="role in roleList" :key="role" color="blue">
+                {{ role }}
+              </a-tag>
+            </div>
+            <span v-else class="text-[var(--text-color-1)]">{{ isSuperAdmin ? '超级管理员（拥有全量权限）' : '暂未分配角色' }}</span>
           </div>
         </a-card>
       </a-col>
-      <!-- right-content -->
-      <a-col :span="17">
-        <right-content />
+
+      <a-col :xs="24" :lg="16">
+        <a-card title="账户信息" :bordered="false">
+          <template #extra>
+            <a-space>
+              <a-button @click="router.push('/account/settings')">
+                个人设置
+              </a-button>
+              <a-button type="primary" @click="changePasswordModalRef?.open()">
+                修改密码
+              </a-button>
+            </a-space>
+          </template>
+
+          <a-descriptions :column="2" bordered>
+            <a-descriptions-item label="姓名">
+              {{ displayName }}
+            </a-descriptions-item>
+            <a-descriptions-item label="登录名">
+              {{ loginName }}
+            </a-descriptions-item>
+            <a-descriptions-item label="账号身份">
+              <a-tag :color="isSuperAdmin ? 'gold' : 'blue'">
+                {{ identityLabel }}
+              </a-tag>
+            </a-descriptions-item>
+            <a-descriptions-item label="主部门">
+              {{ deptName }}
+            </a-descriptions-item>
+            <a-descriptions-item label="邮箱">
+              {{ email }}
+            </a-descriptions-item>
+            <a-descriptions-item label="手机号">
+              {{ phoneNumber }}
+            </a-descriptions-item>
+            <a-descriptions-item label="账号编码" :span="2">
+              {{ accountId }}
+            </a-descriptions-item>
+            <a-descriptions-item label="所属角色" :span="2">
+              <template v-if="roleList.length">
+                <a-tag v-for="role in roleList" :key="role" color="blue">
+                  {{ role }}
+                </a-tag>
+              </template>
+              <span v-else>{{ isSuperAdmin ? '超级管理员（全量权限）' : '暂未分配角色' }}</span>
+            </a-descriptions-item>
+          </a-descriptions>
+        </a-card>
       </a-col>
     </a-row>
-  </div>
+
+    <ChangePasswordModal ref="changePasswordModalRef" />
+  </page-container>
 </template>
-
-<style scoped lang="less">
-
-</style>

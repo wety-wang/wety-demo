@@ -1,40 +1,60 @@
 package com.wety.demo.module.organization.service;
 
 import com.wety.demo.common.constant.GlobalConst;
+import com.wety.demo.common.entity.AccountDeptLinkEntity;
 import com.wety.demo.common.entity.AccountDeptLinkEntityRepository;
 import com.wety.demo.common.entity.AccountEntity;
 import com.wety.demo.common.entity.AccountEntityRepository;
 import com.wety.demo.common.entity.AccountPositionLinkEntityRepository;
+import com.wety.demo.common.entity.AccountRoleLinkEntity;
 import com.wety.demo.common.entity.AccountRoleLinkEntityRepository;
 import com.wety.demo.common.entity.AccountSessionEntityRepository;
 import com.wety.demo.common.entity.DeptEntity;
 import com.wety.demo.common.entity.DeptEntityRepository;
 import com.wety.demo.common.entity.PositionEntityRepository;
+import com.wety.demo.common.entity.RoleEntity;
 import com.wety.demo.common.entity.RoleEntityRepository;
+import com.wety.demo.common.entity.RolePermissionLinkEntityRepository;
+import com.wety.demo.common.entity.RoleDeptLinkEntityRepository;
 import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.common.util.SM2Utils;
 import com.wety.demo.core.datascope.DataScopeChecker;
+import com.wety.demo.core.datascope.DataScopeEnum;
+import com.wety.demo.core.datascope.DataScopeResolver;
 import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.organization.dto.OrgUserAddDTO;
 import com.wety.demo.module.organization.dto.OrgUserResetPasswordDTO;
 import com.wety.demo.module.organization.dto.OrgUserStatusUpdateDTO;
 import com.wety.demo.module.organization.dto.OrgUserUpdateDTO;
+import com.wety.demo.module.system.service.SysConfigService;
 import com.wety.demo.module.user.constant.AccountTypeConst;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -66,10 +86,22 @@ class OrgUserServiceTest {
     private AccountRoleLinkEntityRepository accountRoleLinkEntityRepository;
 
     @Mock
+    private RolePermissionLinkEntityRepository rolePermissionLinkEntityRepository;
+
+    @Mock
+    private RoleDeptLinkEntityRepository roleDeptLinkEntityRepository;
+
+    @Mock
     private AccountSessionEntityRepository accountSessionEntityRepository;
 
     @Mock
     private DataScopeChecker dataScopeChecker;
+
+    @Mock
+    private DataScopeResolver dataScopeResolver;
+
+    @Mock
+    private PasswordEncoder passwordEncoder;
 
     @Spy
     @InjectMocks
@@ -213,6 +245,158 @@ class OrgUserServiceTest {
 
         CustomException ex = assertThrows(CustomException.class, () -> orgUserService.query("acc-other"));
         assertEquals(402, ex.getCode());
+    }
+
+    @Test
+    void add_shouldFlushBeforeSavingRolesForSuperAdmin() {
+        AccountEntity admin = buildAccount("acc-admin", "dept-root", GlobalConst.YESI, AccountTypeConst.ADMIN);
+        AppThreadLocal.getInstance().putCurrentAccount(admin);
+
+        DeptEntity dept = new DeptEntity();
+        dept.setCode("dept-a");
+        RoleEntity role = buildRole("r-1", "普通角色", DataScopeEnum.SELF.getCode());
+        when(accountEntityRepository.existsByLoginName("bob")).thenReturn(false);
+        when(deptEntityRepository.findByCodeAndDeleted("dept-a", GlobalConst.NOT)).thenReturn(Optional.of(dept));
+        when(roleEntityRepository.findByCodeInAndDeleted(Set.of("r-1"), GlobalConst.NOT))
+                .thenReturn(Collections.singletonList(role));
+        doReturn("$2a$10$hash").when(orgUserService).encodeDecryptedPassword("cipher-pass");
+
+        OrgUserAddDTO dto = new OrgUserAddDTO();
+        dto.setLoginName("bob");
+        dto.setUserName("Bob");
+        dto.setPassword("cipher-pass");
+        dto.setPrimaryDeptCode("dept-a");
+        dto.setRoleCodes(Collections.singletonList("r-1"));
+
+        orgUserService.add(dto);
+
+        InOrder inOrder = inOrder(accountRoleLinkEntityRepository);
+        inOrder.verify(accountRoleLinkEntityRepository).deleteByAccountCode(any());
+        inOrder.verify(accountRoleLinkEntityRepository).flush();
+        inOrder.verify(accountRoleLinkEntityRepository).saveAll(any());
+    }
+
+    @Test
+    void add_shouldRejectRolePrivilegeEscalationForNonSuperAdmin() {
+        AccountEntity operator = buildAccount("acc-mgr", "dept-a", GlobalConst.NOT, AccountTypeConst.NORMAL);
+        AppThreadLocal.getInstance().putCurrentAccount(operator);
+
+        DeptEntity dept = new DeptEntity();
+        dept.setCode("dept-a");
+        when(accountEntityRepository.existsByLoginName("charlie")).thenReturn(false);
+        when(deptEntityRepository.findByCodeAndDeleted("dept-a", GlobalConst.NOT)).thenReturn(Optional.of(dept));
+
+        RoleEntity opRole = buildRole("r-mgr", "部门主管", DataScopeEnum.DEPT.getCode());
+        RoleEntity highRole = buildRole("r-high", "系统管理员角色", DataScopeEnum.ALL.getCode());
+        when(roleEntityRepository.findByCodeInAndDeleted(Set.of("r-high"), GlobalConst.NOT))
+                .thenReturn(Collections.singletonList(highRole));
+        when(accountRoleLinkEntityRepository.findDistinctRoleCodesByAccountCode("acc-mgr"))
+                .thenReturn(Collections.singletonList("r-mgr"));
+        when(roleEntityRepository.findByCodeInAndDeleted(Collections.singletonList("r-mgr"), GlobalConst.NOT))
+                .thenReturn(Collections.singletonList(opRole));
+        when(rolePermissionLinkEntityRepository.findPermissionCodesByRoleCodeIn(Collections.singletonList("r-mgr")))
+                .thenReturn(Collections.singletonList("101-03-01"));
+        when(rolePermissionLinkEntityRepository.findPermissionCodesByRoleCode("r-high"))
+                .thenReturn(Arrays.asList("101-03-01", "101-04-06"));
+
+        OrgUserAddDTO dto = new OrgUserAddDTO();
+        dto.setLoginName("charlie");
+        dto.setUserName("Charlie");
+        dto.setPassword("cipher-pass");
+        dto.setPrimaryDeptCode("dept-a");
+        dto.setRoleCodes(Collections.singletonList("r-high"));
+
+        CustomException ex = assertThrows(CustomException.class, () -> orgUserService.add(dto));
+        assertTrue(ex.getMessage().contains("无权分配"));
+        verify(accountEntityRepository, never()).save(any());
+    }
+
+    @Test
+    void update_shouldRejectSelfRoleTamperingAndPreserveSecondaryDeptsOnPromote() {
+        AccountEntity self = buildAccount("acc-self", "dept-a", GlobalConst.NOT, AccountTypeConst.NORMAL);
+        AppThreadLocal.getInstance().putCurrentAccount(self);
+
+        DeptEntity deptB = new DeptEntity();
+        deptB.setCode("dept-b");
+        when(accountEntityRepository.findByCodeAndDeleted("acc-self", GlobalConst.NOT)).thenReturn(Optional.of(self));
+        when(deptEntityRepository.findByCodeAndDeleted("dept-b", GlobalConst.NOT)).thenReturn(Optional.of(deptB));
+        when(accountRoleLinkEntityRepository.findDistinctRoleCodesByAccountCode("acc-self"))
+                .thenReturn(Collections.singletonList("r-normal"));
+
+        OrgUserUpdateDTO tamperDto = new OrgUserUpdateDTO();
+        tamperDto.setCode("acc-self");
+        tamperDto.setUserName("Self");
+        tamperDto.setPrimaryDeptCode("dept-b");
+        tamperDto.setRoleCodes(Arrays.asList("r-normal", "r-admin"));
+
+        CustomException ex = assertThrows(CustomException.class, () -> orgUserService.update(tamperDto));
+        assertTrue(ex.getMessage().contains("角色"));
+
+        // 不传 roleCodes 修改自己基础信息并切换主部门到兼职部门 dept-b：应放行且保留 leaderFlag 并仅删除旧主部门
+        AccountDeptLinkEntity oldPrimary = new AccountDeptLinkEntity();
+        oldPrimary.setAccountCode("acc-self");
+        oldPrimary.setDeptCode("dept-a");
+        oldPrimary.setPrimaryFlag(GlobalConst.YESI);
+        oldPrimary.setLeaderFlag(GlobalConst.NOT);
+
+        AccountDeptLinkEntity secondary = new AccountDeptLinkEntity();
+        secondary.setAccountCode("acc-self");
+        secondary.setDeptCode("dept-b");
+        secondary.setPrimaryFlag(GlobalConst.NOT);
+        secondary.setLeaderFlag(GlobalConst.YESI);
+
+        AccountDeptLinkEntity otherSecondary = new AccountDeptLinkEntity();
+        otherSecondary.setAccountCode("acc-self");
+        otherSecondary.setDeptCode("dept-c");
+        otherSecondary.setPrimaryFlag(GlobalConst.NOT);
+        otherSecondary.setLeaderFlag(GlobalConst.NOT);
+
+        when(accountDeptLinkEntityRepository.findAllByAccountCodeAndDeleted("acc-self", GlobalConst.NOT))
+                .thenReturn(Arrays.asList(oldPrimary, secondary, otherSecondary));
+
+        OrgUserUpdateDTO safeDto = new OrgUserUpdateDTO();
+        safeDto.setCode("acc-self");
+        safeDto.setUserName("SelfUpdated");
+        safeDto.setPrimaryDeptCode("dept-b");
+
+        orgUserService.update(safeDto);
+
+        assertEquals(GlobalConst.YESI, secondary.getPrimaryFlag());
+        assertEquals(GlobalConst.YESI, secondary.getLeaderFlag());
+        verify(accountDeptLinkEntityRepository).deleteAll(Collections.singletonList(oldPrimary));
+        verify(accountDeptLinkEntityRepository).save(secondary);
+        verify(accountRoleLinkEntityRepository, never()).deleteByAccountCode("acc-self");
+    }
+
+    @Test
+    void encodeDecryptedPassword_shouldEnforceConfiguredMinLengthAndFallbackTo6() {
+        // 未注入 SysConfigService 时兜底 6 位
+        when(passwordEncoder.encode("Pass12")).thenReturn("encoded-6");
+        assertEquals("encoded-6", orgUserService.encodeDecryptedPassword(SM2Utils.encrypt("Pass12")));
+        assertThrows(CustomException.class,
+                () -> orgUserService.encodeDecryptedPassword(SM2Utils.encrypt("12345")));
+
+        // 注入 SysConfigService 配置最小长度为 10
+        SysConfigService mockConfigService = mock(SysConfigService.class);
+        when(mockConfigService.getIntValue(SysConfigService.KEY_PASSWORD_MIN_LENGTH, 6, 6, 32))
+                .thenReturn(10);
+        ReflectionTestUtils.setField(orgUserService, "sysConfigService", mockConfigService);
+
+        CustomException ex = assertThrows(CustomException.class,
+                () -> orgUserService.encodeDecryptedPassword(SM2Utils.encrypt("Pass1234")));
+        assertTrue(ex.getMessage().contains("10"));
+
+        when(passwordEncoder.encode("Pass123456")).thenReturn("encoded-10");
+        assertEquals("encoded-10", orgUserService.encodeDecryptedPassword(SM2Utils.encrypt("Pass123456")));
+    }
+
+    private RoleEntity buildRole(String code, String name, int dataScope) {
+        RoleEntity role = new RoleEntity();
+        role.setCode(code);
+        role.setName(name);
+        role.setDataScope(dataScope);
+        role.setDeleted(GlobalConst.NOT);
+        return role;
     }
 
     private AccountEntity buildAccount(String code, String primaryDeptCode, Integer superAdmin, String type) {

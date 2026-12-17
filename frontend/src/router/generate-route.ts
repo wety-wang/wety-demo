@@ -137,17 +137,21 @@ export function generateTreeRoutes(menus: MenuData) {
  */
 export async function generateRoutes() {
   const { hasAccess } = useAccess()
-  function filterRoutesByAccess(routes: RouteRecordRaw[]) {
+  function filterRoutesByAccess(routes: RouteRecordRaw[]): RouteRecordRaw[] {
     return routes
       .filter((route) => {
         return !route.meta?.access || hasAccess(route.meta?.access)
       })
       .map((route) => {
-        if (route.children?.length) {
-          route.children = filterRoutesByAccess(route.children)
-        }
-        return route
+        if (!route.children?.length)
+          return { ...route }
+        const children = filterRoutesByAccess(route.children)
+        const cloned = { ...route, children } as RouteRecordRaw
+        if (cloned.redirect && children.length > 0 && !children.some(child => child.path === cloned.redirect))
+          cloned.redirect = children[0].path
+        return cloned
       })
+      .filter(route => !route.children || route.children.length > 0)
   }
   const accessRoutes = filterRoutesByAccess(dynamicRoutes)
   const menuData = genRoutes(accessRoutes)

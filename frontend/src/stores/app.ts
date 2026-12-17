@@ -1,7 +1,10 @@
 import type { ThemeConfig } from 'ant-design-vue/es/config-provider/context'
+import type { PublicConfigVO } from '~@/api/common/login'
 import type { AnimationNameValueType } from '~@/config/default-setting'
 import type { ContentWidth, LayoutType, ThemeType } from '~@/layouts/basic-layout/typing'
 import { theme as antdTheme } from 'ant-design-vue/es'
+import { getPublicConfigApi } from '~@/api/common/login'
+import { syncDocumentTitle } from '~@/composables/meta-title'
 import defaultSetting from '~@/config/default-setting'
 
 export interface LayoutSetting {
@@ -36,7 +39,63 @@ export interface LayoutSetting {
 
 export const useAppStore = defineStore('app', () => {
   const { darkAlgorithm, compactAlgorithm, defaultAlgorithm } = antdTheme
+  const defaultSiteName = import.meta.env.VITE_GLOB_APP_TITLE || 'Wety Admin'
   const layoutSetting = reactive<LayoutSetting>(defaultSetting)
+  const publicConfig = ref<PublicConfigVO>({
+    siteName: defaultSiteName,
+    captchaEnabled: true,
+    passwordMinLength: 6,
+  })
+  const publicConfigLoaded = ref(false)
+  let publicConfigPromise: Promise<PublicConfigVO> | null = null
+
+  watch(
+    () => layoutSetting.title,
+    (title) => {
+      syncDocumentTitle(title)
+    },
+  )
+
+  /**
+   * 加载系统公开配置（支持并发去重与强制刷新），并同步更新系统名称与网页标题
+   */
+  const loadPublicConfig = async (force = false): Promise<PublicConfigVO> => {
+    if (publicConfigPromise)
+      return publicConfigPromise
+    if (!force && publicConfigLoaded.value)
+      return publicConfig.value
+
+    const fetchPublicConfig = async () => {
+      try {
+        const res = await getPublicConfigApi()
+        if (res) {
+          const siteName = res.siteName?.trim() || defaultSiteName
+          const parsedMinLength = Number(res.passwordMinLength)
+          const passwordMinLength = Number.isFinite(parsedMinLength) && parsedMinLength > 0
+            ? Math.floor(parsedMinLength)
+            : 6
+          publicConfig.value = {
+            siteName,
+            captchaEnabled: res.captchaEnabled !== false,
+            passwordMinLength,
+          }
+          layoutSetting.title = siteName
+          syncDocumentTitle(siteName)
+          publicConfigLoaded.value = true
+        }
+      }
+      catch {
+        // 公开配置拉取失败时保留当前配置，避免阻断登录或主界面渲染
+      }
+      finally {
+        publicConfigPromise = null
+      }
+      return publicConfig.value
+    }
+
+    publicConfigPromise = fetchPublicConfig()
+    return publicConfigPromise
+  }
   const themeConfig = reactive<ThemeConfig>({
     algorithm: [antdTheme.defaultAlgorithm],
     token: {
@@ -176,6 +235,8 @@ export const useAppStore = defineStore('app', () => {
   }
   return {
     layoutSetting,
+    publicConfig,
+    loadPublicConfig,
     theme: themeConfig,
     toggleTheme,
     toggleCollapsed,

@@ -78,23 +78,6 @@ export default ({ mode }: ConfigEnv): UserConfig => {
     build: {
       chunkSizeWarningLimit: 4096,
       outDir: OUTPUT_DIR,
-      rollupOptions: {
-        output: {
-          advancedChunks: {
-            groups: [
-              {
-                // 移除 vue-i18n 分包
-                test: /[\\/]node_modules[\\/](vue|vue-router|pinia|@vueuse[\\/]core)[\\/]/,
-                name: 'vue',
-              },
-              {
-                test: /[\\/]node_modules[\\/](ant-design-vue|@ant-design[\\/]icons-vue|dayjs)[\\/]/,
-                name: 'antd',
-              },
-            ],
-          },
-        },
-      },
       rolldownOptions: {
         output: {
           advancedChunks: {

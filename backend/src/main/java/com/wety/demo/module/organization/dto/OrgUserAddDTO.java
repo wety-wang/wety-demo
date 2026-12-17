@@ -1,6 +1,8 @@
 package com.wety.demo.module.organization.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 import java.util.List;
 
@@ -11,26 +13,35 @@ import java.util.List;
 public class OrgUserAddDTO {
 
     /** 登录名（全局唯一）。 */
+    @NotBlank(message = "登录名不能为空")
+    @Size(max = 64, message = "登录名长度不能超过64")
     @Schema(description = "登录名", requiredMode = Schema.RequiredMode.REQUIRED)
     private String loginName;
 
     /** 姓名。 */
+    @NotBlank(message = "用户姓名不能为空")
+    @Size(max = 64, message = "用户姓名长度不能超过64")
     @Schema(description = "用户姓名", requiredMode = Schema.RequiredMode.REQUIRED)
     private String userName;
 
     /** 密码（前端 SM2 加密传入，后端解密后 BCrypt 存储）。 */
+    @NotBlank(message = "密码不能为空")
     @Schema(description = "密码（SM2加密）", requiredMode = Schema.RequiredMode.REQUIRED)
     private String password;
 
     /** 邮箱。 */
+    @Size(max = 100, message = "邮箱长度不能超过100")
     @Schema(description = "邮箱")
     private String email;
 
     /** 手机号。 */
+    @Size(max = 32, message = "手机号长度不能超过32")
     @Schema(description = "手机号")
     private String phoneNumber;
 
     /** 主部门编码。 */
+    @NotBlank(message = "主部门编码不能为空")
+    @Size(max = 40, message = "主部门编码长度不能超过40")
     @Schema(description = "主部门编码", requiredMode = Schema.RequiredMode.REQUIRED)
     private String primaryDeptCode;
 

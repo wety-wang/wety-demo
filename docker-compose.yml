@@ -1,0 +1,70 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: wety-demo-mysql
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请先在环境变量或 .env 中设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-wety_demo}
+      TZ: Asia/Shanghai
+    ports:
+      - "${MYSQL_PORT:-3307}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./backend/deploy/sql/init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: wety-demo-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-wety_demo}?useUnicode=true&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true&tinyInt1isBit=false&serverTimezone=Asia/Shanghai
+      DB_USERNAME: ${DB_USERNAME:-root}
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请先在环境变量或 .env 中设置 MYSQL_ROOT_PASSWORD}
+      SM2_PUBLIC_KEY: ${SM2_PUBLIC_KEY:?请先在环境变量或 .env 中设置 SM2_PUBLIC_KEY}
+      SM2_PRIVATE_KEY: ${SM2_PRIVATE_KEY:?请先在环境变量或 .env 中设置 SM2_PRIVATE_KEY}
+      UPLOAD_HOST: ${UPLOAD_HOST:-http://localhost:8080}
+      UPLOAD_BASE_DIR: /app/static/upload
+      SESSION_TIMEOUT_MILLIS: ${SESSION_TIMEOUT_MILLIS:-1800000}
+      SESSION_REFRESH_INTERVAL_MILLIS: ${SESSION_REFRESH_INTERVAL_MILLIS:-300000}
+      LOGIN_FAIL_MAX_ATTEMPTS: ${LOGIN_FAIL_MAX_ATTEMPTS:-5}
+      LOGIN_FAIL_LOCK_MINUTES: ${LOGIN_FAIL_LOCK_MINUTES:-15}
+      JAVA_OPTS: ${JAVA_OPTS:--Xms256m -Xmx512m}
+      TZ: Asia/Shanghai
+    ports:
+      - "${BACKEND_PORT:-6676}:6676"
+    volumes:
+      - backend_logs:/app/logs
+      - backend_uploads:/app/static/upload
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: wety-demo-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+
+volumes:
+  mysql_data:
+  backend_logs:
+  backend_uploads:

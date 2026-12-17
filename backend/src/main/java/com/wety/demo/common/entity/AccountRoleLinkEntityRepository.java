@@ -2,8 +2,8 @@ package com.wety.demo.common.entity;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.CrudRepository;
 import org.springframework.stereotype.Repository;
 
 import java.util.Collection;
@@ -13,7 +13,7 @@ import java.util.List;
  * @author wety
  */
 @Repository
-public interface AccountRoleLinkEntityRepository extends CrudRepository<AccountRoleLinkEntity, Long> {
+public interface AccountRoleLinkEntityRepository extends JpaRepository<AccountRoleLinkEntity, Long> {
 
     @Query(value = "select distinct roleCode from AccountRoleLinkEntity where accountCode = :accountCode")
     List<String> findDistinctRoleCodesByAccountCode(String accountCode);

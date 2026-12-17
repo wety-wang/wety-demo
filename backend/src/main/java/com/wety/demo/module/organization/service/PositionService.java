@@ -18,6 +18,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -26,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 import jakarta.annotation.Resource;
 import java.util.Date;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -45,6 +47,14 @@ public class PositionService {
     /** 停用状态。 */
     private static final Integer STATUS_DISABLE = GlobalConst.DATA_STATUS_DISABLE;
 
+    /** 分页查询允许排序字段白名单。 */
+    private static final Set<String> ALLOWED_SORT_COLUMNS = Set.of(
+            "id", "code", "postCode", "name", "sortOrder", "status", "createTime", "updateTime"
+    );
+
+    /** 下拉选择列表最大返回条数。 */
+    private static final int MAX_DROPDOWN_SIZE = 500;
+
     @Resource
     private PositionEntityRepository positionEntityRepository;
 
@@ -61,6 +71,7 @@ public class PositionService {
         // 强制过滤软删除数据，防止外部篡改
         queryDTO.setDeleted(GlobalConst.NOT);
         Pageable pageable = queryDTO.getPageableWithDefault(
+                ALLOWED_SORT_COLUMNS,
                 new Sort.Order(Sort.Direction.ASC, "sortOrder"),
                 new Sort.Order(Sort.Direction.ASC, "id")
         );
@@ -68,13 +79,23 @@ public class PositionService {
     }
 
     /**
-     * 查询全部启用岗位（下拉用，按 sortOrder 升序）。
+     * 查询全部启用岗位（下拉用，按 sortOrder 升序，限制最大返回条数）。
      *
      * @return 启用岗位列表
      */
     public List<CodeNameDTO> listAll() {
-        List<PositionEntity> positions = positionEntityRepository
-                .findAllByStatusAndDeletedOrderBySortOrderAscIdAsc(STATUS_ENABLE, GlobalConst.NOT);
+        Pageable limitPageable = PageRequest.of(
+                0,
+                MAX_DROPDOWN_SIZE,
+                Sort.by(Sort.Order.asc("sortOrder"), Sort.Order.asc("id"))
+        );
+        List<PositionEntity> positions = positionEntityRepository.findAll(
+                (root, query, cb) -> cb.and(
+                        cb.equal(root.get("status"), STATUS_ENABLE),
+                        cb.equal(root.get("deleted"), GlobalConst.NOT)
+                ),
+                limitPageable
+        ).getContent();
         return positions.stream()
                 .map(position -> {
                     CodeNameDTO dto = new CodeNameDTO();

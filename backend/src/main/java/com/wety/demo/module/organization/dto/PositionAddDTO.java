@@ -1,6 +1,8 @@
 package com.wety.demo.module.organization.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 /**
  * 新增岗位参数。
@@ -9,10 +11,14 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public class PositionAddDTO {
 
     /** 岗位标识编码（未删除记录中唯一）。 */
+    @NotBlank(message = "岗位编码不能为空")
+    @Size(max = 64, message = "岗位编码长度不能超过64")
     @Schema(description = "岗位标识编码", requiredMode = Schema.RequiredMode.REQUIRED)
     private String postCode;
 
     /** 岗位名称（未删除记录中唯一）。 */
+    @NotBlank(message = "岗位名称不能为空")
+    @Size(max = 100, message = "岗位名称长度不能超过100")
     @Schema(description = "岗位名称", requiredMode = Schema.RequiredMode.REQUIRED)
     private String name;
 
@@ -25,6 +31,7 @@ public class PositionAddDTO {
     private Integer status;
 
     /** 备注。 */
+    @Size(max = 500, message = "备注长度不能超过500")
     @Schema(description = "备注")
     private String remark;
 

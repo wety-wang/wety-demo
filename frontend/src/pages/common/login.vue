@@ -4,15 +4,16 @@ import { AlipayCircleFilled, LockOutlined, MobileOutlined, TaobaoCircleFilled, U
 import { delayTimer } from '@v-c/utils'
 import { AxiosError } from 'axios'
 import pageBubble from '@/utils/page-bubble'
-import { loginApi } from '~/api/common/login'
+import { getCaptchaApi, loginApi } from '~/api/common/login'
 import { useAccountName } from '~/composables/account'
 import GlobalLayoutFooter from '~/layouts/components/global-footer/index.vue'
+import { initPublicKey } from '~/utils/crypto'
 import { getQueryParam } from '~/utils/tools'
 
 const message = useMessage()
 const notification = useNotification()
 const appStore = useAppStore()
-const { layoutSetting } = storeToRefs(appStore)
+const { layoutSetting, publicConfig } = storeToRefs(appStore)
 const router = useRouter()
 const token = useAuthorization()
 const loginModel = reactive({
@@ -30,15 +31,29 @@ const resetCounter = 60
 const submitLoading = shallowRef(false)
 const errorAlert = shallowRef(false)
 const bubbleCanvas = ref<HTMLCanvasElement>()
-// 图形验证码刷新用的时间戳（避免缓存）
-const captchaTs = ref(Date.now())
-const captchaBase = import.meta.env.VITE_APP_BASE_API
-// 计算验证码图片地址（携带时间戳以避免浏览器缓存）
-const captchaUrl = computed(() => `${captchaBase}/bac/common/getVerifyImage?ts=${captchaTs.value}`)
-// 刷新验证码：更新时间戳即可重新拉取图片（确保同一毫秒内重复触发也能更新）
-function refreshCaptcha() {
-  const now = Date.now()
-  captchaTs.value = now === captchaTs.value ? now + 1 : now
+const appTitle = computed(() => layoutSetting.value.title || publicConfig.value.siteName || import.meta.env.VITE_GLOB_APP_TITLE || 'Wety Admin')
+const captchaEnabled = computed(() => publicConfig.value.captchaEnabled)
+const captchaKey = ref('')
+const captchaImage = ref('')
+const captchaLoading = ref(false)
+
+// 刷新无状态图形验证码
+async function refreshCaptcha() {
+  if (captchaLoading.value)
+    return
+  captchaLoading.value = true
+  try {
+    const res = await getCaptchaApi()
+    captchaKey.value = res?.captchaKey || ''
+    captchaImage.value = res?.imageBase64 || ''
+  }
+  catch {
+    captchaKey.value = ''
+    captchaImage.value = ''
+  }
+  finally {
+    captchaLoading.value = false
+  }
 }
 const { counter, pause, reset, resume, isActive } = useInterval(1000, {
   controls: true,
@@ -63,17 +78,33 @@ async function getCode() {
 
 async function submit() {
   submitLoading.value = true
+  errorAlert.value = false
   let loginAttempted = false
   try {
     await formRef.value?.validate()
     let params: LoginParams | LoginMobileParams
 
     if (loginModel.type === 'account') {
-      params = {
-        loginName: loginModel.loginName,
-        password: loginModel.password,
-        checkCode: loginModel.checkCode,
-        type: 'account',
+      if (captchaEnabled.value) {
+        if (!captchaKey.value) {
+          await refreshCaptcha()
+          message.warning('验证码已刷新，请重新输入验证码')
+          return
+        }
+        params = {
+          loginName: loginModel.loginName,
+          password: loginModel.password,
+          checkCode: loginModel.checkCode,
+          captchaKey: captchaKey.value,
+          type: 'account',
+        }
+      }
+      else {
+        params = {
+          loginName: loginModel.loginName,
+          password: loginModel.password,
+          type: 'account',
+        }
       }
     }
     else {
@@ -105,18 +136,26 @@ async function submit() {
     if (e instanceof AxiosError)
       errorAlert.value = true
 
-    // 账号密码登录请求失败后刷新图形验证码并清空已输入验证码，避免旧验证码失效或被重复使用
-    if (loginAttempted && loginModel.type === 'account') {
+    // 账号密码登录请求失败后，仅在开启验证码时刷新图形验证码并清空已输入验证码
+    if (loginAttempted && loginModel.type === 'account' && captchaEnabled.value) {
       loginModel.checkCode = ''
-      refreshCaptcha()
+      await refreshCaptcha()
     }
-
+  }
+  finally {
     submitLoading.value = false
   }
 }
 onMounted(async () => {
+  initPublicKey()
+  const configTask = appStore.loadPublicConfig(true).then(() => {
+    if (captchaEnabled.value)
+      return refreshCaptcha()
+  })
   await delayTimer(300)
-  pageBubble.init(unref(bubbleCanvas)!)
+  if (bubbleCanvas.value)
+    pageBubble.init(bubbleCanvas.value)
+  await configTask
 })
 
 onBeforeUnmount(() => {
@@ -140,11 +179,11 @@ onBeforeUnmount(() => {
               <img w-full h-full object-cover src="/logo.svg">
             </span>
             <span class="ant-pro-form-login-title">
-              Antdv Pro
+              {{ appTitle }}
             </span>
             <span class="ant-pro-form-login-desc">
               <!-- 登录页副标题中文常量 -->
-              Antdv Pro - 高质量中后台模板
+              {{ appTitle }} - 高质量中后台模板
             </span>
           </div>
           <div class="login-lang flex-center relative z-11">
@@ -214,8 +253,12 @@ onBeforeUnmount(() => {
                     </template>
                   </a-input-password>
                 </a-form-item>
-                <!-- 图形验证码：后端流式输出图片，点击可刷新 -->
-                <a-form-item name="checkCode" :rules="[{ required: true, message: '请输入验证码！' }]">
+                <!-- 无状态图形验证码：受系统参数 sys.login.captcha.enabled 控制，点击可刷新 -->
+                <a-form-item
+                  v-if="captchaEnabled"
+                  name="checkCode"
+                  :rules="[{ required: true, message: '请输入验证码！' }]"
+                >
                   <div class="flex items-center">
                     <a-input
                       v-model:value="loginModel.checkCode"
@@ -229,12 +272,21 @@ onBeforeUnmount(() => {
                         <LockOutlined />
                       </template>
                     </a-input>
-                    <img
-                      :src="captchaUrl"
-                      alt="captcha"
-                      style="height: 40px; cursor: pointer; border-radius: 4px;"
+                    <div
+                      style="width: 112px; height: 40px; cursor: pointer; border-radius: 4px; overflow: hidden; border: 1px solid var(--border-color-base, #d9d9d9); display: flex; align-items: center; justify-content: center; flex-shrink: 0;"
+                      title="点击刷新验证码"
                       @click="refreshCaptcha"
                     >
+                      <img
+                        v-if="captchaImage"
+                        :src="captchaImage"
+                        alt="captcha"
+                        style="width: 100%; height: 100%; object-fit: cover; display: block;"
+                      >
+                      <span v-else class="text-xs text-slate-400">
+                        {{ captchaLoading ? '加载中...' : '点击获取' }}
+                      </span>
+                    </div>
                   </div>
                 </a-form-item>
               </template>

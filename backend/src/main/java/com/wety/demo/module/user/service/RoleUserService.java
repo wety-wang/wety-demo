@@ -12,10 +12,11 @@ import com.wety.demo.module.user.dto.RoleUserAddDTO;
 import com.wety.demo.module.user.dto.RoleUserDeleteDTO;
 import com.wety.demo.module.user.dto.RoleUserPageQueryDTO;
 import com.wety.demo.module.user.vo.RoleUserInfoVO;
-import org.apache.commons.collections.CollectionUtils;
+import org.springframework.util.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -37,6 +39,9 @@ import java.util.stream.Collectors;
  */
 @Service
 public class RoleUserService {
+
+    /** 分页查询允许排序字段白名单。 */
+    private static final Set<String> ALLOWED_SORT_COLUMNS = Set.of("id", "accountCode", "roleCode");
 
     @Resource
     private AccountEntityRepository accountEntityRepository;
@@ -54,7 +59,10 @@ public class RoleUserService {
      * @return 角色关联用户分页数据
      */
     public Page<RoleUserInfoVO> listPageable(RoleUserPageQueryDTO queryDTO) {
-        Pageable pageable = queryDTO.getPageable();
+        Pageable pageable = queryDTO.getPageableWithDefault(
+                ALLOWED_SORT_COLUMNS,
+                new Sort.Order(Sort.Direction.DESC, "id")
+        );
         if (StringUtils.isBlank(queryDTO.getRoleCode())) {
             return Page.empty(pageable);
         }

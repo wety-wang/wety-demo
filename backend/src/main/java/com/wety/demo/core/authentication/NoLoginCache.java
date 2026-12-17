@@ -1,15 +1,16 @@
 package com.wety.demo.core.authentication;
 
+import java.util.Collections;
 import java.util.List;
 
 /**
- * 系统缓存数据存储的地方，数据的初始化在具体的业务里进行操作并缓存在这里（静态类表示单例吧）
+ * 免登录接口路径缓存。
  *
  * @author wety
  */
 public class NoLoginCache {
 
-    private static List<String> requestMappingNoLoginList;
+    private static volatile List<String> requestMappingNoLoginList = Collections.emptyList();
 
     private NoLoginCache() {
     }
@@ -19,7 +20,14 @@ public class NoLoginCache {
     }
 
     public static void setRequestMappingNoLoginList(List<String> requestMappingNoLoginList) {
-        NoLoginCache.requestMappingNoLoginList = requestMappingNoLoginList;
+        if (requestMappingNoLoginList == null) {
+            NoLoginCache.requestMappingNoLoginList = Collections.emptyList();
+            return;
+        }
+        NoLoginCache.requestMappingNoLoginList = List.copyOf(requestMappingNoLoginList);
     }
 
+    public static boolean contains(String path) {
+        return path != null && requestMappingNoLoginList.contains(path);
+    }
 }

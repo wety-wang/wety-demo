@@ -8,7 +8,11 @@
 - 新增或归档工作区任务只需更新本文件，**不要**向主索引 `docs/README.md` 追加历史过程记录。
 - 每月初将上月已完结的任务目录整体移入 `archive/YYYY-MM/` 并同步更新本索引。
 
-## 当月活跃（2026-11）
+## 当月活跃（2026-12）
+
+- [2026-12-17-base-scaffold-hardening](2026-12-17-base-scaffold-hardening/task_plan.md)：通用项目底座代码审查全量修复、认证与基础设施升级、数据字典与系统参数模块建设及 Docker/CI/初始化脚本补齐。
+
+## 历史活跃（2026-11）
 
 - [2026-11-24-组织架构与数据权限](2026-11-24-组织架构与数据权限/task_plan.md)：组织架构（部门/岗位/用户/角色）与角色数据权限核心引擎升级。
 - [2026-11-24-java21-springboot35-upgrade](2026-11-24-java21-springboot35-upgrade/task_plan.md)：后端 `wety-demo-api` 升级至 JDK 21 与 Spring Boot 3.5.16（含 Jakarta EE、OpenAPI 3 / Knife4j 4 与 Hibernate 6 适配）。

@@ -31,6 +31,15 @@ public interface DeptEntityRepository extends BaseRepository<DeptEntity, Long> {
     List<DeptEntity> findAllByDeletedOrderBySortOrderAscIdAsc(Integer deleted);
 
     /**
+     * 查询指定状态且未删除的全部部门。
+     *
+     * @param status  状态（1-启用，0-停用）
+     * @param deleted 删除标识（0-未删除）
+     * @return 部门列表
+     */
+    List<DeptEntity> findAllByStatusAndDeleted(Integer status, Integer deleted);
+
+    /**
      * 批量按部门编码查询未删除部门。
      *
      * @param codes   部门编码集合

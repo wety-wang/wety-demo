@@ -9,20 +9,29 @@ import com.wety.demo.common.entity.DeptEntityRepository;
 import com.wety.demo.common.entity.RoleDeptLinkEntityRepository;
 import com.wety.demo.common.entity.RoleEntity;
 import com.wety.demo.common.entity.RoleEntityRepository;
+import com.wety.demo.core.config.CacheConfiguration;
 import com.wety.demo.module.user.constant.AccountTypeConst;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -47,6 +56,9 @@ class DataScopeResolverTest {
 
     @Mock
     private RoleDeptLinkEntityRepository roleDeptLinkEntityRepository;
+
+    @Mock
+    private CacheManager cacheManager;
 
     @InjectMocks
     private DataScopeResolver dataScopeResolver;
@@ -95,7 +107,7 @@ class DataScopeResolverTest {
     }
 
     @Test
-    void resolve_shouldUnionCustomAndDeptRoles() {
+    void resolve_shouldUnionCustomAndDeptRolesAndFilterDisabledCustomDepts() {
         AccountEntity user = buildNormalAccount("acc-2", "dept-own");
         RoleEntity roleCustom = buildRole("r-custom", DataScopeEnum.CUSTOM.getCode());
         RoleEntity roleDept = buildRole("r-dept", DataScopeEnum.DEPT.getCode());
@@ -106,9 +118,15 @@ class DataScopeResolverTest {
                 .thenReturn(Arrays.asList(roleCustom, roleDept));
         when(roleDeptLinkEntityRepository.findDistinctDeptCodesByRoleCodeInAndDeleted(
                 Collections.singletonList("r-custom"), GlobalConst.NOT))
-                .thenReturn(Arrays.asList("dept-x", "dept-y"));
+                .thenReturn(Arrays.asList("dept-x", "dept-y", "dept-disabled-or-deleted"));
         when(accountDeptLinkEntityRepository.findDistinctDeptCodesByAccountCodeAndDeleted("acc-2", GlobalConst.NOT))
                 .thenReturn(Collections.singletonList("dept-own"));
+        when(deptEntityRepository.findAllByStatusAndDeleted(GlobalConst.DATA_STATUS_ENABLE, GlobalConst.NOT))
+                .thenReturn(Arrays.asList(
+                        buildDept("dept-x", "0"),
+                        buildDept("dept-y", "0"),
+                        buildDept("dept-own", "0")
+                ));
 
         DataScopeContext context = dataScopeResolver.resolve(user, "deptCode", "accountCode");
 
@@ -118,14 +136,14 @@ class DataScopeResolverTest {
     }
 
     @Test
-    void resolve_shouldExpandDescendantsByAncestorsForDeptAndChild() {
+    void resolve_shouldExpandDescendantsInMemoryWithoutAncestorsQuery() {
         AccountEntity user = buildNormalAccount("acc-3", "dept-p");
         RoleEntity roleDeptAndChild = buildRole("r-tree", DataScopeEnum.DEPT_AND_CHILD.getCode());
 
-        DeptEntity child1 = new DeptEntity();
-        child1.setCode("dept-c1");
-        DeptEntity child2 = new DeptEntity();
-        child2.setCode("dept-c2");
+        DeptEntity root = buildDept("dept-p", "0");
+        DeptEntity child1 = buildDept("dept-c1", "dept-p");
+        DeptEntity child2 = buildDept("dept-c2", "dept-p");
+        DeptEntity grandChild1 = buildDept("dept-gc1", "dept-c1");
 
         when(accountRoleLinkEntityRepository.findDistinctRoleCodesByAccountCode("acc-3"))
                 .thenReturn(Collections.singletonList("r-tree"));
@@ -133,14 +151,42 @@ class DataScopeResolverTest {
                 .thenReturn(Collections.singletonList(roleDeptAndChild));
         when(accountDeptLinkEntityRepository.findDistinctDeptCodesByAccountCodeAndDeleted("acc-3", GlobalConst.NOT))
                 .thenReturn(Collections.emptyList());
-        when(deptEntityRepository.findAllByAncestorsContainingAndDeleted(",dept-p,", GlobalConst.NOT))
-                .thenReturn(Arrays.asList(child1, child2));
+        when(deptEntityRepository.findAllByStatusAndDeleted(GlobalConst.DATA_STATUS_ENABLE, GlobalConst.NOT))
+                .thenReturn(Arrays.asList(root, child1, child2, grandChild1));
 
         DataScopeContext context = dataScopeResolver.resolve(user, "primaryDeptCode", "code");
 
         assertFalse(context.isAll());
-        assertEquals(new HashSet<>(Arrays.asList("dept-p", "dept-c1", "dept-c2")), context.getAllowedDeptCodes());
-        verify(deptEntityRepository).findAllByAncestorsContainingAndDeleted(",dept-p,", GlobalConst.NOT);
+        assertEquals(new HashSet<>(Arrays.asList("dept-p", "dept-c1", "dept-c2", "dept-gc1")),
+                context.getAllowedDeptCodes());
+        verify(deptEntityRepository, times(1))
+                .findAllByStatusAndDeleted(GlobalConst.DATA_STATUS_ENABLE, GlobalConst.NOT);
+        verify(deptEntityRepository, never()).findAllByAncestorsContainingAndDeleted(anyString(), any());
+    }
+
+    @Test
+    void resolve_shouldReuseDeptTreeCacheWhenAvailable() {
+        AccountEntity user = buildNormalAccount("acc-cache", "dept-p");
+        RoleEntity roleDeptAndChild = buildRole("r-tree", DataScopeEnum.DEPT_AND_CHILD.getCode());
+
+        Cache cache = mock(Cache.class);
+        List<DeptEntity> cachedDepts = Arrays.asList(
+                buildDept("dept-p", "0"),
+                buildDept("dept-c1", "dept-p")
+        );
+        when(cacheManager.getCache(CacheConfiguration.CACHE_DEPT_TREE)).thenReturn(cache);
+        when(cache.get("activeDepts", List.class)).thenReturn(cachedDepts);
+        when(accountRoleLinkEntityRepository.findDistinctRoleCodesByAccountCode("acc-cache"))
+                .thenReturn(Collections.singletonList("r-tree"));
+        when(roleEntityRepository.findByCodeInAndDeleted(Collections.singletonList("r-tree"), GlobalConst.NOT))
+                .thenReturn(Collections.singletonList(roleDeptAndChild));
+        when(accountDeptLinkEntityRepository.findDistinctDeptCodesByAccountCodeAndDeleted("acc-cache", GlobalConst.NOT))
+                .thenReturn(Collections.emptyList());
+
+        DataScopeContext context = dataScopeResolver.resolve(user, "primaryDeptCode", "code");
+
+        assertEquals(new HashSet<>(Arrays.asList("dept-p", "dept-c1")), context.getAllowedDeptCodes());
+        verify(deptEntityRepository, never()).findAllByStatusAndDeleted(any(), any());
     }
 
     @Test
@@ -181,5 +227,14 @@ class DataScopeResolverTest {
         role.setDataScope(dataScope);
         role.setDeleted(GlobalConst.NOT);
         return role;
+    }
+
+    private DeptEntity buildDept(String code, String parentCode) {
+        DeptEntity dept = new DeptEntity();
+        dept.setCode(code);
+        dept.setParentCode(parentCode);
+        dept.setStatus(GlobalConst.DATA_STATUS_ENABLE);
+        dept.setDeleted(GlobalConst.NOT);
+        return dept;
     }
 }

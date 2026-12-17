@@ -42,4 +42,11 @@ public interface RoleDeptLinkEntityRepository extends BaseRepository<RoleDeptLin
      * @param roleCode 角色业务编码
      */
     void deleteByRoleCode(String roleCode);
+
+    /**
+     * 按部门删除全部角色自定义部门关联记录（删除部门时同步清理失效关联）。
+     *
+     * @param deptCode 部门业务编码
+     */
+    void deleteByDeptCode(String deptCode);
 }

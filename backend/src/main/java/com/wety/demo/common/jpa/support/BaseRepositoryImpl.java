@@ -5,7 +5,8 @@ import com.wety.demo.common.jpa.CriteriaExpression;
 import com.wety.demo.common.jpa.CriteriaQueryObject;
 import com.wety.demo.core.datascope.DataScopeContext;
 import com.wety.demo.core.misc.AppThreadLocal;
-import org.apache.commons.beanutils.PropertyUtils;
+import org.springframework.beans.BeanWrapper;
+import org.springframework.beans.BeanWrapperImpl;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,6 +26,7 @@ import jakarta.persistence.metamodel.Attribute;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -72,20 +74,19 @@ public class BaseRepositoryImpl<T, I> extends SimpleJpaRepository<T, I> implemen
     private Predicate generatePredicate(Root<T> root, CriteriaBuilder cb, Object queryObject) throws Exception {
         List<Predicate> predicates = new ArrayList<>();
 
-        Field[] fields = queryObject.getClass().getDeclaredFields();
+        BeanWrapper beanWrapper = new BeanWrapperImpl(queryObject);
+        List<Field> fields = collectDeclaredFields(queryObject.getClass());
         for (Field field : fields) {
-            //
             CriteriaExpression criteriaExpression = field.getAnnotation(CriteriaExpression.class);
             if (criteriaExpression == null) {
                 continue;
             }
-            //
             String propertyName = criteriaExpression.propertyName();
             if (StringUtils.isEmpty(propertyName)) {
                 propertyName = field.getName();
             }
             // 查询参数对应的属性值
-            Object value = PropertyUtils.getProperty(queryObject, field.getName());
+            Object value = beanWrapper.getPropertyValue(field.getName());
             Predicate predicate = ofExpressionType(root, cb, criteriaExpression, propertyName, value);
             if (predicate != null) {
                 predicates.add(predicate);
@@ -99,6 +100,19 @@ public class BaseRepositoryImpl<T, I> extends SimpleJpaRepository<T, I> implemen
         }
 
         return cb.and(predicates.toArray(new Predicate[0]));
+    }
+
+    /**
+     * 递归向上遍历父类收集全部声明字段，支持继承基类 DTO 中的 {@link CriteriaExpression} 注解。
+     */
+    private List<Field> collectDeclaredFields(Class<?> clazz) {
+        List<Field> fields = new ArrayList<>();
+        Class<?> current = clazz;
+        while (current != null && current != Object.class) {
+            Collections.addAll(fields, current.getDeclaredFields());
+            current = current.getSuperclass();
+        }
+        return fields;
     }
 
     /**
@@ -195,7 +209,7 @@ public class BaseRepositoryImpl<T, I> extends SimpleJpaRepository<T, I> implemen
             case IS_NOT_NULL:
                 return cb.isNotNull(root.get(propertyName));
             case LIKE:
-                return cb.like(root.get(propertyName), "%"+value+"%");
+                return cb.like(root.get(propertyName), "%" + escapeLike(value.toString()) + "%", '\\');
             case IN:
                 Collection<Object> values = (Collection<Object>) value;
                 if (!CollectionUtils.isEmpty(values)) {
@@ -209,6 +223,7 @@ public class BaseRepositoryImpl<T, I> extends SimpleJpaRepository<T, I> implemen
                         return null;
                     }
                 }
+            case BETWEEN:
             case BEWTEEN:
                 List<Object> list = (List<Object>) value;
                 if (CollectionUtils.isEmpty(list)) {
@@ -230,6 +245,15 @@ public class BaseRepositoryImpl<T, I> extends SimpleJpaRepository<T, I> implemen
             default:
                 return null;
         }
+    }
+
+    /**
+     * 转义 LIKE 查询中的通配符与转义符（\、%、_），防止通配符注入。
+     */
+    private String escapeLike(String raw) {
+        return raw.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
     }
 
 }

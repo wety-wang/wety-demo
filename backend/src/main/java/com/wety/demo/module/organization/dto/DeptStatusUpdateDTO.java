@@ -1,6 +1,9 @@
 package com.wety.demo.module.organization.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 /**
  * 启停部门参数。
@@ -9,10 +12,13 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public class DeptStatusUpdateDTO {
 
     /** 部门业务编码。 */
+    @NotBlank(message = "部门编码不能为空")
+    @Size(max = 40, message = "部门编码长度不能超过40")
     @Schema(description = "部门业务编码", requiredMode = Schema.RequiredMode.REQUIRED)
     private String code;
 
     /** 目标状态：1-启用，0-停用。 */
+    @NotNull(message = "状态不能为空")
     @Schema(description = "目标状态：1-启用，0-停用", requiredMode = Schema.RequiredMode.REQUIRED)
     private Integer status;
 

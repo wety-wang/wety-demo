@@ -21,6 +21,12 @@ const confirmLoading = ref(false)
 const isUpdate = ref(false)
 const isTargetSuperAdmin = ref(false)
 const formRef = ref<FormInstance>()
+const appStore = useAppStore()
+const passwordMinLength = computed(() => appStore.publicConfig.passwordMinLength || 6)
+const passwordRules = computed(() => [
+  { required: true, message: '请输入初始密码' },
+  { min: passwordMinLength.value, message: `密码长度不能少于 ${passwordMinLength.value} 位` },
+])
 
 // 下拉选项
 const deptTreeRaw = ref<DeptTreeVO[]>([])
@@ -213,12 +219,13 @@ defineExpose({ open })
         v-if="!isUpdate"
         name="password"
         label="初始密码"
-        :rules="[
-          { required: true, message: '请输入初始密码' },
-          { min: 6, message: '密码长度不能少于 6 位' },
-        ]"
+        :rules="passwordRules"
       >
-        <a-input-password v-model:value="formData.password" :maxlength="50" placeholder="请输入初始密码（至少6位）" />
+        <a-input-password
+          v-model:value="formData.password"
+          :maxlength="Math.max(50, passwordMinLength)"
+          :placeholder="`请输入初始密码（至少${passwordMinLength}位）`"
+        />
       </a-form-item>
 
       <a-form-item

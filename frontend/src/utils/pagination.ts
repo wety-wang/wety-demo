@@ -19,5 +19,13 @@ export interface PageResult<T> {
   empty: boolean
   // 可选：排序与分页附加信息
   sort?: unknown
-  pageable?: unknown
+  pageable?: {
+    totalRow?: number
+    pageSize?: number
+    pageNumber?: number
+    offset?: number
+    totalPages?: number
+    numberOfElements?: number
+    [key: string]: any
+  }
 }

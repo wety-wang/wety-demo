@@ -7,23 +7,25 @@ import com.wety.demo.common.entity.LoginAuditLogEntity;
 import com.wety.demo.common.entity.LoginAuditLogEntityRepository;
 import com.wety.demo.common.entity.OperationAuditLogEntity;
 import com.wety.demo.common.entity.OperationAuditLogEntityRepository;
+import com.wety.demo.common.exception.CustomException;
 import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.datascope.DataScope;
 import com.wety.demo.module.auditlog.dto.OperationLogAddDTO;
 import com.wety.demo.module.auditlog.dto.OperationLogPageQueryDTO;
 import com.wety.demo.module.auditlog.vo.OperationLogInfoVO;
-import org.apache.commons.collections.CollectionUtils;
+import jakarta.annotation.Resource;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.CollectionUtils;
 
-import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -44,6 +46,17 @@ public class OperationLogService {
 
     private static final Logger log = LoggerFactory.getLogger(OperationLogService.class);
 
+    /** 分页查询允许排序字段白名单。 */
+    private static final Set<String> ALLOWED_SORT_COLUMNS = Set.of(
+            "id", "code", "modelCode", "modelName", "operationType", "result",
+            "accountCode", "accountLoginName", "accountName", "clientIp", "operationTime", "durationMs"
+    );
+
+    private static final int MAX_PATH_LENGTH = 500;
+    private static final int MAX_QUERY_STRING_LENGTH = 2000;
+    private static final int MAX_USER_AGENT_LENGTH = 2000;
+    private static final int MAX_REFERER_LENGTH = 1000;
+
     @Resource
     private OperationAuditLogEntityRepository operationAuditLogEntityRepository;
 
@@ -62,12 +75,18 @@ public class OperationLogService {
     @DataScope(deptField = "deptCode", userField = "accountCode")
     public Page<OperationLogInfoVO> listOperationLogPageable(OperationLogPageQueryDTO queryDTO) {
         List<Date> operationTimes = queryDTO.getOperationTime();
-        if (CollectionUtils.isNotEmpty(operationTimes)) {
+        if (!CollectionUtils.isEmpty(operationTimes)) {
+            if (operationTimes.size() != 2 || operationTimes.get(0) == null || operationTimes.get(1) == null) {
+                throw new CustomException("操作时间范围必须包含起止两个有效日期", 400);
+            }
             Date beginDate = operationTimes.get(0);
             Date endDate = new Date(operationTimes.get(1).getTime() + 24 * 60 * 60 * 1000L - 1L);
             queryDTO.setOperationTime(new ArrayList<>(Arrays.asList(beginDate, endDate)));
         }
-        Pageable pageable = queryDTO.getPageable(new Sort.Order(Sort.Direction.DESC, "operationTime"));
+        Pageable pageable = queryDTO.getPageableWithDefault(
+                ALLOWED_SORT_COLUMNS,
+                new Sort.Order(Sort.Direction.DESC, "operationTime")
+        );
         Page<OperationAuditLogEntity> entityPage = operationAuditLogEntityRepository.findAll(queryDTO, pageable);
         Map<String, String> deptNameMap = loadDeptNameMap(entityPage.getContent());
         return entityPage.map(entity -> {
@@ -80,21 +99,46 @@ public class OperationLogService {
     }
 
     /**
+     * 异步写入操作审计日志，避免日志持久化阻塞业务请求线程。
+     *
+     * @param operationLogAddDTO 操作日志入参
+     */
+    @Async("auditLogExecutor")
+    @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRES_NEW)
+    public void addOperationLogAsync(OperationLogAddDTO operationLogAddDTO) {
+        if (operationLogAddDTO == null) {
+            return;
+        }
+        try {
+            persistOperationLog(operationLogAddDTO);
+        } catch (Exception ex) {
+            log.error("异步写入操作审计日志失败，path={}", operationLogAddDTO.getPath(), ex);
+        }
+    }
+
+    /**
      * 添加操作日志（使用独立事务，避免业务回滚影响审计记录）。
      *
      * @param operationLogAddDTO 操作日志入参
      */
     @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRES_NEW)
     public void addOperationLog(OperationLogAddDTO operationLogAddDTO) {
+        if (operationLogAddDTO == null) {
+            return;
+        }
+        persistOperationLog(operationLogAddDTO);
+    }
+
+    private void persistOperationLog(OperationLogAddDTO operationLogAddDTO) {
         OperationAuditLogEntity entity = new OperationAuditLogEntity();
         entity.setCode(UUIDGenerator.generatorUUID());
         entity.setModelCode(operationLogAddDTO.getModelCode());
         entity.setModelName(operationLogAddDTO.getModelName());
-        entity.setPath(operationLogAddDTO.getPath());
+        entity.setPath(StringUtils.left(operationLogAddDTO.getPath(), MAX_PATH_LENGTH));
         entity.setHttpMethod(operationLogAddDTO.getHttpMethod());
-        entity.setQueryString(operationLogAddDTO.getQueryString());
-        entity.setUserAgent(operationLogAddDTO.getUserAgent());
-        entity.setReferer(operationLogAddDTO.getReferer());
+        entity.setQueryString(StringUtils.left(operationLogAddDTO.getQueryString(), MAX_QUERY_STRING_LENGTH));
+        entity.setUserAgent(StringUtils.left(operationLogAddDTO.getUserAgent(), MAX_USER_AGENT_LENGTH));
+        entity.setReferer(StringUtils.left(operationLogAddDTO.getReferer(), MAX_REFERER_LENGTH));
         entity.setRequestId(operationLogAddDTO.getRequestId());
         entity.setAccountCode(operationLogAddDTO.getAccountCode());
         entity.setAccountLoginName(operationLogAddDTO.getAccountLoginName());

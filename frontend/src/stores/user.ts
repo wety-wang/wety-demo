@@ -3,6 +3,8 @@ import { logoutApi } from '~@/api/common/login'
 import { getRouteMenusApi } from '~@/api/common/menu'
 import { getUserInfoApi } from '~@/api/common/user'
 import { useAccess } from '~@/composables/access'
+import { useAccountName } from '~@/composables/account'
+import router from '~@/router'
 import { rootRoute } from '~@/router/constant'
 import { generateFlatRoutes, generateRoutes, generateTreeRoutes } from '~@/router/generate-route'
 import { DYNAMIC_LOAD_WAY, DynamicLoadEnum } from '~@/utils/constant'
@@ -15,9 +17,13 @@ export const useUserStore = defineStore('user', () => {
     username: string
     nickname: string
     avatar: string
+    email?: string
+    phoneNumber?: string
+    type?: string
     superAdmin?: number
     primaryDeptCode?: string
     primaryDeptName?: string
+    roleNames?: string
     roles?: (string | number)[]
   }>()
   const token = useAuthorization()
@@ -32,7 +38,7 @@ export const useUserStore = defineStore('user', () => {
       const data = await getRouteMenusApi()
       return generateTreeRoutes(data ?? [])
     }
-    catch (err) {
+    catch {
       const fallback = await generateRoutes()
       return {
         menuData: fallback.menuData,
@@ -46,23 +52,32 @@ export const useUserStore = defineStore('user', () => {
     // 统一接收返回结构（包含 menuData、routeData）
     const { menuData: treeMenuData, routeData } = await dynamicLoadWay()
 
-    // 当后端动态加载菜单时，根据权限码 access 进行过滤
+    // 根据权限码 access 进行过滤，避免父级菜单无可用子菜单时仍空壳展示
     const { hasAccess } = useAccess()
     const filterRoutesByAccess = (routes: any[]): any[] => {
       return routes
         .filter(route => !route.meta?.access || hasAccess(route.meta?.access))
-        .map(route => ({
-          ...route,
-          children: route.children?.length ? filterRoutesByAccess(route.children) : route.children,
-        }))
+        .map((route) => {
+          if (!route.children?.length)
+            return { ...route }
+          const children = filterRoutesByAccess(route.children)
+          const nextRoute = { ...route, children }
+          if (nextRoute.redirect && children.length > 0 && !children.some(child => child.path === nextRoute.redirect))
+            nextRoute.redirect = children[0].path
+          return nextRoute
+        })
+        .filter(route => !route.children || route.children.length > 0)
     }
     const filterMenusByAccess = (menus: any[]): any[] => {
       return menus
         .filter(menu => !menu.access || hasAccess(menu.access))
-        .map(menu => ({
-          ...menu,
-          children: menu.children?.length ? filterMenusByAccess(menu.children) : menu.children,
-        }))
+        .map((menu) => {
+          if (!menu.children?.length)
+            return { ...menu }
+          const children = filterMenusByAccess(menu.children)
+          return { ...menu, children }
+        })
+        .filter(menu => !menu.children || menu.children.length > 0)
     }
 
     const filteredRoutes = filterRoutesByAccess(routeData)
@@ -84,24 +99,48 @@ export const useUserStore = defineStore('user', () => {
       username: data?.loginName,
       nickname: data?.userName,
       avatar: '',
+      email: data?.email,
+      phoneNumber: data?.phoneNumber,
+      type: data?.type,
       superAdmin: data?.superAdmin,
       primaryDeptCode: data?.primaryDeptCode,
       primaryDeptName: data?.primaryDeptName,
+      roleNames: data?.roleNames,
       roles: data?.permissionCodes ?? data?.roleCodes ?? [],
     }
   }
 
+  /**
+   * 彻底清空认证与权限状态（token、accountName、userInfo、菜单、多页签及已注册的动态路由）
+   */
+  const resetAuthState = () => {
+    token.value = null
+    const accountName = useAccountName()
+    accountName.value = null
+    userInfo.value = undefined
+    menuData.value = []
+
+    const multiTabStore = useMultiTab()
+    multiTabStore.clear()
+    const layoutMenuStore = useLayoutMenu()
+    layoutMenuStore.clear()
+
+    const dynamicRootName = routerData.value?.name
+    if (dynamicRootName && router.hasRoute(dynamicRootName)) {
+      router.removeRoute(dynamicRootName)
+    }
+    else if (rootRoute.name && router.hasRoute(rootRoute.name)) {
+      router.removeRoute(rootRoute.name)
+    }
+    routerData.value = undefined
+  }
+
   const logout = async () => {
-    // 退出登录
-    // 1. 清空用户信息
     try {
       await logoutApi()
     }
     finally {
-      token.value = null
-      userInfo.value = undefined
-      routerData.value = undefined
-      menuData.value = []
+      resetAuthState()
     }
   }
 
@@ -110,6 +149,7 @@ export const useUserStore = defineStore('user', () => {
     roles,
     isSuperAdmin,
     getUserInfo,
+    resetAuthState,
     logout,
     routerData,
     menuData,

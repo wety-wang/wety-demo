@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { LogoutOutlined, ProfileOutlined, UserOutlined } from '@ant-design/icons-vue'
+import { LockOutlined, LogoutOutlined, ProfileOutlined, UserOutlined } from '@ant-design/icons-vue'
+import ChangePasswordModal from '~@/components/change-password-modal/index.vue'
 
 const message = useMessage()
 const userStore = useUserStore()
@@ -7,7 +8,13 @@ const multiTabStore = useMultiTab()
 const layoutMenuStore = useLayoutMenu()
 const router = useRouter()
 const { avatar, nickname } = storeToRefs(userStore)
+const changePasswordModalRef = ref<InstanceType<typeof ChangePasswordModal> | null>(null)
+
 async function handleClick({ key }: any) {
+  if (key === 'changePassword') {
+    changePasswordModalRef.value?.open()
+    return
+  }
   if (key === 'logout') {
     const hide = message.loading('退出登录...', 0)
     try {
@@ -56,6 +63,12 @@ async function handleClick({ key }: any) {
             个人设置
           </RouterLink>
         </a-menu-item>
+        <a-menu-item key="changePassword">
+          <template #icon>
+            <LockOutlined />
+          </template>
+          修改密码
+        </a-menu-item>
         <a-menu-divider />
         <a-menu-item key="logout">
           <template #icon>
@@ -66,4 +79,5 @@ async function handleClick({ key }: any) {
       </a-menu>
     </template>
   </a-dropdown>
+  <ChangePasswordModal ref="changePasswordModalRef" />
 </template>

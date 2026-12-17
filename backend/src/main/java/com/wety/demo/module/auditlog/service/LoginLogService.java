@@ -7,18 +7,23 @@ import com.wety.demo.common.entity.DeptEntity;
 import com.wety.demo.common.entity.DeptEntityRepository;
 import com.wety.demo.common.entity.LoginAuditLogEntity;
 import com.wety.demo.common.entity.LoginAuditLogEntityRepository;
+import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.datascope.DataScope;
 import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.auditlog.dto.LoginLogPageQueryDTO;
 import com.wety.demo.module.auditlog.vo.LoginLogInfoVO;
-import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.CollectionUtils;
 
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
@@ -29,7 +34,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -41,6 +45,12 @@ import java.util.stream.Collectors;
 public class LoginLogService {
 
     private static final Logger log = LoggerFactory.getLogger(LoginLogService.class);
+
+    /** 分页查询允许排序字段白名单。 */
+    private static final Set<String> ALLOWED_SORT_COLUMNS = Set.of(
+            "id", "code", "accountCode", "accountLoginName", "accountName",
+            "result", "clientIp", "operationTime", "lastOperationTime", "logoutTime"
+    );
 
     @Resource
     private LoginAuditLogEntityRepository loginAuditLogEntityRepository;
@@ -60,12 +70,18 @@ public class LoginLogService {
     @DataScope(deptField = "deptCode", userField = "accountCode")
     public Page<LoginLogInfoVO> listLoginLogPageable(LoginLogPageQueryDTO queryDTO) {
         List<Date> operationTimes = queryDTO.getOperationTime();
-        if (CollectionUtils.isNotEmpty(operationTimes)) {
+        if (!CollectionUtils.isEmpty(operationTimes)) {
+            if (operationTimes.size() != 2 || operationTimes.get(0) == null || operationTimes.get(1) == null) {
+                throw new CustomException("操作时间范围必须包含起止两个有效日期", 400);
+            }
             Date beginDate = operationTimes.get(0);
             Date endDate = new Date(operationTimes.get(1).getTime() + 24 * 60 * 60 * 1000L - 1L);
             queryDTO.setOperationTime(new ArrayList<>(Arrays.asList(beginDate, endDate)));
         }
-        Pageable pageable = queryDTO.getPageable(new Sort.Order(Sort.Direction.DESC, "operationTime"));
+        Pageable pageable = queryDTO.getPageableWithDefault(
+                ALLOWED_SORT_COLUMNS,
+                new Sort.Order(Sort.Direction.DESC, "operationTime")
+        );
         Page<LoginAuditLogEntity> entityPage = loginAuditLogEntityRepository.findAll(queryDTO, pageable);
         Map<String, String> deptNameMap = loadDeptNameMap(entityPage.getContent());
         return entityPage.map(entity -> {
@@ -78,22 +94,24 @@ public class LoginLogService {
     }
 
     /**
-     * 记录登录审计日志。
+     * 记录登录审计日志（独立事务提交，避免外层登录失败抛异常导致审计日志回滚）。
      *
      * @param loginName 登录名
      * @param result    是否登录成功
      */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void addAuditLog(String loginName, boolean result) {
         addAuditLog(loginName, null, result);
     }
 
     /**
-     * 记录登录审计日志，支持直接传入已校验通过的账号实体以写入主部门编码。
+     * 记录登录审计日志，支持直接传入已校验通过的账号实体以写入主部门编码（独立事务提交）。
      *
      * @param loginName     登录名
      * @param accountEntity 账号实体（可为空）
      * @param result        是否登录成功
      */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void addAuditLog(String loginName, AccountEntity accountEntity, boolean result) {
         try {
             if (result) {
@@ -107,12 +125,13 @@ public class LoginLogService {
     }
 
     /**
-     * 记录登录审计日志。
+     * 记录登录审计日志（独立事务提交）。
      *
      * @param loginName 登录名
      * @param content   日志描述
      * @param result    结果标识
      */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void addAuditLog(String loginName, String content, String result) {
         addAuditLog(loginName, null, content, result);
     }
@@ -125,6 +144,7 @@ public class LoginLogService {
      * @param content       日志描述
      * @param result        结果标识
      */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void addAuditLog(String loginName, AccountEntity accountEntity, String content, String result) {
         AccountEntity targetAccount = accountEntity;
         if (targetAccount == null && StringUtils.isNotBlank(loginName)) {
@@ -132,7 +152,7 @@ public class LoginLogService {
         }
 
         LoginAuditLogEntity logEntity = new LoginAuditLogEntity();
-        logEntity.setCode(UUID.randomUUID().toString());
+        logEntity.setCode(UUIDGenerator.generatorUUID());
         logEntity.setOperationTime(new Date());
         logEntity.setClientIp(AppThreadLocal.getInstance().getClientIp());
         logEntity.setDescription(content);
@@ -156,9 +176,34 @@ public class LoginLogService {
      * 更新当前登录账号最近一次登录日志的最后操作时间。
      */
     public void updateLastOperationTime() {
+        AccountEntity currentAccount = AppThreadLocal.getInstance().getCurrentAccount();
+        if (currentAccount == null) {
+            return;
+        }
+        updateLastOperationTime(currentAccount.getCode());
+    }
+
+    /**
+     * 异步更新指定账号最近一次登录日志的最后操作时间。
+     *
+     * @param accountCode 账号业务编码
+     */
+    @Async("auditLogExecutor")
+    public void updateLastOperationTimeAsync(String accountCode) {
+        updateLastOperationTime(accountCode);
+    }
+
+    /**
+     * 更新指定账号最近一次登录日志的最后操作时间。
+     *
+     * @param accountCode 账号业务编码
+     */
+    public void updateLastOperationTime(String accountCode) {
+        if (StringUtils.isBlank(accountCode)) {
+            return;
+        }
         try {
-            AccountEntity currentAccount = AppThreadLocal.getInstance().getCurrentAccount();
-            Optional<LoginAuditLogEntity> optional = loginAuditLogEntityRepository.findFirstByAccountCodeOrderByOperationTimeDesc(currentAccount.getCode());
+            Optional<LoginAuditLogEntity> optional = loginAuditLogEntityRepository.findFirstByAccountCodeOrderByOperationTimeDesc(accountCode);
             optional.ifPresent(entity -> {
                 entity.setLastOperationTime(new Date());
                 loginAuditLogEntityRepository.save(entity);
@@ -174,6 +219,9 @@ public class LoginLogService {
     public void updateLogoutTime() {
         try {
             AccountEntity currentAccount = AppThreadLocal.getInstance().getCurrentAccount();
+            if (currentAccount == null) {
+                return;
+            }
             Optional<LoginAuditLogEntity> optional = loginAuditLogEntityRepository.findFirstByAccountCodeOrderByOperationTimeDesc(currentAccount.getCode());
             optional.ifPresent(entity -> {
                 entity.setLogoutTime(new Date());

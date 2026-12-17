@@ -65,6 +65,47 @@ public class PermissionHolder {
     public PermissionHolder() {
     }
 
+    /**
+     * 复制当前节点的基础属性（不包含 children，用于安全构建派生树结构）。
+     *
+     * @return 不含子节点的新 PermissionHolder 实例
+     */
+    public PermissionHolder copyWithoutChildren() {
+        PermissionHolder copy = new PermissionHolder();
+        copy.permission = this.permission;
+        copy.code = this.code;
+        copy.name = this.name;
+        copy.parentCode = this.parentCode;
+        copy.leafNode = this.leafNode;
+        copy.dependencyCodes = Collections.newSetFromMap(new ConcurrentHashMap<>());
+        if (this.dependencyCodes != null) {
+            copy.dependencyCodes.addAll(this.dependencyCodes);
+        }
+        copy.order = this.order;
+        copy.showTreeNode = this.showTreeNode;
+        copy.resourcePath = this.resourcePath;
+        return copy;
+    }
+
+    /**
+     * 递归深拷贝当前权限节点及其全部子节点列表，防止外部调用方篡改缓存树。
+     *
+     * @return 深拷贝后的新 PermissionHolder 实例
+     */
+    public PermissionHolder deepCopy() {
+        PermissionHolder copy = copyWithoutChildren();
+        if (this.children != null) {
+            List<PermissionHolder> copiedChildren = new ArrayList<>(this.children.size());
+            for (PermissionHolder child : this.children) {
+                if (child != null) {
+                    copiedChildren.add(child.deepCopy());
+                }
+            }
+            copy.children = copiedChildren;
+        }
+        return copy;
+    }
+
     public Permission getPermission() {
         return permission;
     }

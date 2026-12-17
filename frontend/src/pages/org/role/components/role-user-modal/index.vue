@@ -4,6 +4,8 @@ import type { RoleUserInfoVO } from '~@/api/org/role'
 import { message, Modal } from 'ant-design-vue'
 import { addRoleUser, deleteRoleUser, listAllUser, listRoleUserPageable } from '~@/api/org/role'
 
+const { hasAccess } = useAccess()
+
 const visible = ref(false)
 const roleCode = ref<string>('')
 const loading = ref(false)
@@ -132,7 +134,7 @@ defineExpose({ open })
       <a-button @click="() => { query.userName = ''; fetchList() }">
         重置
       </a-button>
-      <a-button type="primary" ghost style="margin-left: auto" @click="openAdd">
+      <a-button v-if="hasAccess('101-04-08')" type="primary" ghost style="margin-left: auto" @click="openAdd">
         添加用户
       </a-button>
     </div>
@@ -148,7 +150,7 @@ defineExpose({ open })
       <a-table-column key="accountName" title="用户名称" data-index="accountName" />
       <a-table-column key="action" title="操作" :width="120">
         <template #default="{ record }">
-          <a-button type="link" danger @click="handleDelete(record)">
+          <a-button v-if="hasAccess('101-04-09')" type="link" danger @click="handleDelete(record)">
             移除
           </a-button>
         </template>
