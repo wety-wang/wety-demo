@@ -12,6 +12,7 @@ import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.datascope.DataScope;
 import com.wety.demo.module.auditlog.dto.OperationLogAddDTO;
 import com.wety.demo.module.auditlog.dto.OperationLogPageQueryDTO;
+import com.wety.demo.module.auditlog.vo.OperationLogExportExcelVO;
 import com.wety.demo.module.auditlog.vo.OperationLogInfoVO;
 import jakarta.annotation.Resource;
 import org.apache.commons.lang3.StringUtils;
@@ -96,6 +97,32 @@ public class OperationLogService {
             }
             return vo;
         });
+    }
+
+    /**
+     * 导出操作审计日志（受角色数据权限约束，单次最多导出 5000 条）。
+     *
+     * @param queryDTO 查询条件
+     * @return 导出行集合
+     */
+    @DataScope(deptField = "deptCode", userField = "accountCode")
+    public List<OperationLogExportExcelVO> listExportLogs(OperationLogPageQueryDTO queryDTO) {
+        OperationLogPageQueryDTO safeQuery = queryDTO != null ? queryDTO : new OperationLogPageQueryDTO();
+        List<OperationLogExportExcelVO> rows = new ArrayList<>();
+        int pageNum = 1;
+        while (pageNum <= 25) {
+            safeQuery.setPageNumber(pageNum);
+            safeQuery.setPageSize(200);
+            Page<OperationLogInfoVO> page = listOperationLogPageable(safeQuery);
+            for (OperationLogInfoVO vo : page.getContent()) {
+                rows.add(OperationLogExportExcelVO.from(vo));
+            }
+            if (!page.hasNext()) {
+                break;
+            }
+            pageNum++;
+        }
+        return rows;
     }
 
     /**

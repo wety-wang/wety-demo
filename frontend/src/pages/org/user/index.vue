@@ -5,11 +5,12 @@ import type { OrgUserInfoVO } from '~@/api/org/user'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
 import { message, Modal } from 'ant-design-vue'
 import { queryDeptTree } from '~@/api/org/dept'
-import { deleteUser, listUserPageable, updateUserStatus } from '~@/api/org/user'
+import { deleteUser, exportUsers, listUserPageable, updateUserStatus } from '~@/api/org/user'
 import DictTag from '~@/components/dict-tag/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
 import { useDict } from '~@/composables/dict'
 import UserEditModal from './components/user-edit-modal/index.vue'
+import UserImportModal from './components/user-import-modal/index.vue'
 import UserResetPwdModal from './components/user-reset-pwd-modal/index.vue'
 
 const userStore = useUserStore()
@@ -189,13 +190,17 @@ const formSchema = computed<FormItemSchema[]>(() => [
 const superRef = ref<InstanceType<typeof SuperTableCard> | null>(null)
 const editModalRef = ref<InstanceType<typeof UserEditModal> | null>(null)
 const resetPwdModalRef = ref<InstanceType<typeof UserResetPwdModal> | null>(null)
+const importModalRef = ref<InstanceType<typeof UserImportModal> | null>(null)
+const lastQueryParams = ref<Record<string, any>>({})
+const exporting = ref(false)
 
 // 包装查询接口，自动注入左侧选中的 deptCode
 async function queryUserList(params: Record<string, any>) {
-  return listUserPageable({
+  lastQueryParams.value = {
     ...params,
     deptCode: selectedDeptCode.value,
-  })
+  }
+  return listUserPageable(lastQueryParams.value as any)
 }
 
 // 点击部门树节点
@@ -248,6 +253,22 @@ function openEdit(record: OrgUserInfoVO | Record<string, any>) {
 
 function openResetPwd(record: OrgUserInfoVO | Record<string, any>) {
   resetPwdModalRef.value?.open(record as OrgUserInfoVO)
+}
+
+function openImport() {
+  importModalRef.value?.open()
+}
+
+async function handleExport() {
+  if (exporting.value)
+    return
+  exporting.value = true
+  try {
+    await exportUsers(lastQueryParams.value)
+  }
+  finally {
+    exporting.value = false
+  }
 }
 
 function handleToggleStatus(record: OrgUserInfoVO | Record<string, any>) {
@@ -335,6 +356,12 @@ onMounted(() => {
               <a-tag v-if="selectedDeptName" closable color="blue" @close="handleSelectAllDept">
                 部门：{{ selectedDeptName }}
               </a-tag>
+              <a-button v-if="hasAccess('101-03-07')" :loading="exporting" @click="handleExport">
+                导出
+              </a-button>
+              <a-button v-if="hasAccess('101-03-02')" @click="openImport">
+                导入
+              </a-button>
               <a-button v-if="hasAccess('101-03-02')" type="primary" @click="openAdd">
                 新增用户
               </a-button>
@@ -423,5 +450,7 @@ onMounted(() => {
     <UserEditModal ref="editModalRef" @ok="superRef?.initQuery()" />
     <!-- 重置密码弹窗 -->
     <UserResetPwdModal ref="resetPwdModalRef" />
+    <!-- 批量导入用户弹窗 -->
+    <UserImportModal ref="importModalRef" @ok="superRef?.initQuery()" />
   </page-container>
 </template>

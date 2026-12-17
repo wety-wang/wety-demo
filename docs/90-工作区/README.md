@@ -10,6 +10,7 @@
 
 ## 当月活跃（2026-12）
 
+- [2026-12-17-scaffold-enhancements](2026-12-17-scaffold-enhancements/task_plan.md)：脚手架全栈能力增强（Flyway、响应脱敏、防重与限流、在线会话强退、FastExcel 导入导出、S3 对象存储与文件管理、Redis 可插拔缓存、站内通知与 SSE 推送、轻量定时任务管理）。
 - [2026-12-17-base-scaffold-hardening](2026-12-17-base-scaffold-hardening/task_plan.md)：通用项目底座代码审查全量修复、认证与基础设施升级、数据字典与系统参数模块建设及 Docker/CI/初始化脚本补齐。
 
 ## 历史活跃（2026-11）

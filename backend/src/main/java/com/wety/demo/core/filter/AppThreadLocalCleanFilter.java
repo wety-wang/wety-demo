@@ -1,6 +1,7 @@
 package com.wety.demo.core.filter;
 
 import com.wety.demo.core.misc.AppThreadLocal;
+import com.wety.demo.core.sensitive.SensitiveContext;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletRequest;
@@ -47,6 +48,7 @@ public class AppThreadLocalCleanFilter extends AbstractFilter {
         try {
             chain.doFilter(request, response);
         } finally {
+            SensitiveContext.clear();
             AppThreadLocal.getInstance().removeBinding();
             MDC.remove(MDC_TRACE_ID_KEY);
         }

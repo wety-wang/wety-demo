@@ -3,6 +3,8 @@ package com.wety.demo.module.organization.vo;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.wety.demo.common.constant.GlobalConst;
 import com.wety.demo.common.entity.AccountEntity;
+import com.wety.demo.core.sensitive.Sensitive;
+import com.wety.demo.core.sensitive.SensitiveType;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.ArrayList;
@@ -28,10 +30,12 @@ public class OrgUserInfoVO {
     private String userName;
 
     /** 邮箱。 */
+    @Sensitive(type = SensitiveType.EMAIL)
     @Schema(description = "邮箱")
     private String email;
 
     /** 手机号。 */
+    @Sensitive(type = SensitiveType.PHONE)
     @Schema(description = "手机号")
     private String phoneNumber;
 

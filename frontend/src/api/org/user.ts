@@ -1,5 +1,7 @@
 import type { UniversalCodeDTO } from '~@/api/constant'
+import type { ExcelImportResultVO } from '~@/utils/download'
 import type { PageQuery, PageResult } from '~@/utils/pagination'
+import { downloadBlobPost } from '~@/utils/download'
 import { encryptSM2Async } from '~/utils/crypto'
 
 /**
@@ -170,5 +172,30 @@ export async function resetUserPassword(data: OrgUserResetPasswordDTO) {
   return usePost<string>('/bac/org/user/resetPassword', {
     code: data.code,
     newPassword: await encryptSM2Async(data.newPassword),
+  })
+}
+
+/**
+ * 导出用户 Excel
+ */
+export async function exportUsers(params: Partial<OrgUserPageQueryDTO>) {
+  return downloadBlobPost('/bac/org/user/export', params, '用户列表.xlsx')
+}
+
+/**
+ * 下载用户导入模板
+ */
+export async function downloadUserImportTemplate() {
+  return downloadBlobPost('/bac/org/user/importTemplate', {}, '用户导入模板.xlsx')
+}
+
+/**
+ * 批量导入用户 Excel
+ */
+export async function importUsersData(file: File) {
+  const formData = new FormData()
+  formData.append('file', file)
+  return usePost<ExcelImportResultVO>('/bac/org/user/importData', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
   })
 }

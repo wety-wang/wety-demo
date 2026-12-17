@@ -12,6 +12,7 @@ import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.datascope.DataScope;
 import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.auditlog.dto.LoginLogPageQueryDTO;
+import com.wety.demo.module.auditlog.vo.LoginLogExportExcelVO;
 import com.wety.demo.module.auditlog.vo.LoginLogInfoVO;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -91,6 +92,32 @@ public class LoginLogService {
             }
             return vo;
         });
+    }
+
+    /**
+     * 导出登录审计日志（受角色数据权限约束，单次最多导出 5000 条）。
+     *
+     * @param queryDTO 查询条件
+     * @return 导出行集合
+     */
+    @DataScope(deptField = "deptCode", userField = "accountCode")
+    public List<LoginLogExportExcelVO> listExportLogs(LoginLogPageQueryDTO queryDTO) {
+        LoginLogPageQueryDTO safeQuery = queryDTO != null ? queryDTO : new LoginLogPageQueryDTO();
+        List<LoginLogExportExcelVO> rows = new ArrayList<>();
+        int pageNum = 1;
+        while (pageNum <= 25) {
+            safeQuery.setPageNumber(pageNum);
+            safeQuery.setPageSize(200);
+            Page<LoginLogInfoVO> page = listLoginLogPageable(safeQuery);
+            for (LoginLogInfoVO vo : page.getContent()) {
+                rows.add(LoginLogExportExcelVO.from(vo));
+            }
+            if (!page.hasNext()) {
+                break;
+            }
+            pageNum++;
+        }
+        return rows;
     }
 
     /**

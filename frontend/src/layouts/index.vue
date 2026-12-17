@@ -56,6 +56,7 @@ const layoutProps = computed(() =>
     @update:collapsed="appStore.toggleCollapsed"
   >
     <template #headerActions>
+      <NoticeBell />
       <UserAvatar />
       <!-- 移除语言切换组件 -->
       <!-- <SelectLang /> -->

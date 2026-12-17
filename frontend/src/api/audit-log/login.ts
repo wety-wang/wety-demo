@@ -1,4 +1,5 @@
 import type { PageQuery, PageResult } from '~@/utils/pagination'
+import { downloadBlobPost } from '~@/utils/download'
 
 export interface LoginLogInfoVO {
   id?: number
@@ -25,4 +26,8 @@ export interface LoginLogPageQuery extends PageQuery {
 
 export async function listLoginLogPageable(params: LoginLogPageQuery) {
   return usePost<PageResult<LoginLogInfoVO>>('/bac/log/loginLog/listPageable', params)
+}
+
+export async function exportLoginLogs(params: Partial<LoginLogPageQuery>) {
+  return downloadBlobPost('/bac/log/loginLog/export', params, '登录日志.xlsx')
 }

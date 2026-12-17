@@ -1,0 +1,106 @@
+<script lang="ts" setup>
+import type { FormInstance } from 'ant-design-vue'
+import type { SysNoticeVO } from '~@/api/system/notice'
+import { message } from 'ant-design-vue'
+import { addNotice, updateNotice } from '~@/api/system/notice'
+
+const emit = defineEmits<(e: 'ok') => void>()
+
+const visible = ref(false)
+const confirmLoading = ref(false)
+const isUpdate = ref(false)
+const formRef = ref<FormInstance>()
+
+const formData = reactive({
+  code: '',
+  title: '',
+  noticeType: 1,
+  content: '',
+  publishNow: true,
+})
+
+function open(record?: SysNoticeVO) {
+  visible.value = true
+  formRef.value?.clearValidate()
+  if (record?.code) {
+    isUpdate.value = true
+    formData.code = record.code
+    formData.title = record.title
+    formData.noticeType = record.noticeType
+    formData.content = record.content
+    formData.publishNow = false
+  }
+  else {
+    isUpdate.value = false
+    formData.code = ''
+    formData.title = ''
+    formData.noticeType = 1
+    formData.content = ''
+    formData.publishNow = true
+  }
+}
+
+async function handleOk() {
+  await formRef.value?.validate()
+  confirmLoading.value = true
+  try {
+    if (isUpdate.value) {
+      await updateNotice({
+        code: formData.code,
+        title: formData.title.trim(),
+        noticeType: formData.noticeType,
+        content: formData.content.trim(),
+      })
+      message.success('修改成功')
+    }
+    else {
+      await addNotice({
+        title: formData.title.trim(),
+        noticeType: formData.noticeType,
+        content: formData.content.trim(),
+        publishNow: formData.publishNow,
+      })
+      message.success('新增成功')
+    }
+    visible.value = false
+    emit('ok')
+  }
+  finally {
+    confirmLoading.value = false
+  }
+}
+
+defineExpose({ open })
+</script>
+
+<template>
+  <a-modal
+    v-model:open="visible"
+    :title="isUpdate ? '修改通知公告' : '新增通知公告'"
+    :confirm-loading="confirmLoading"
+    :width="640"
+    @ok="handleOk"
+  >
+    <a-form ref="formRef" :model="formData" :label-col="{ span: 4 }" :wrapper-col="{ span: 19 }">
+      <a-form-item label="标题" name="title" :rules="[{ required: true, message: '请输入标题' }]">
+        <a-input v-model:value="formData.title" placeholder="请输入通知标题" :maxlength="200" />
+      </a-form-item>
+      <a-form-item label="类型" name="noticeType" :rules="[{ required: true, message: '请选择类型' }]">
+        <a-radio-group v-model:value="formData.noticeType">
+          <a-radio :value="1">
+            系统通知
+          </a-radio>
+          <a-radio :value="2">
+            平台公告
+          </a-radio>
+        </a-radio-group>
+      </a-form-item>
+      <a-form-item label="内容" name="content" :rules="[{ required: true, message: '请输入内容' }]">
+        <a-textarea v-model:value="formData.content" placeholder="请输入通知正文" :rows="6" :maxlength="10000" show-count />
+      </a-form-item>
+      <a-form-item v-if="!isUpdate" label="立即发布">
+        <a-switch v-model:checked="formData.publishNow" checked-children="发布并推送" un-checked-children="存为草稿" />
+      </a-form-item>
+    </a-form>
+  </a-modal>
+</template>

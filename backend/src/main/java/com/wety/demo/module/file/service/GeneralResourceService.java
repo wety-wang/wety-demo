@@ -6,8 +6,10 @@ import com.wety.demo.common.entity.GeneralResourceEntity;
 import com.wety.demo.common.entity.GeneralResourceEntityRepository;
 import com.wety.demo.common.exception.CustomException;
 import com.wety.demo.common.util.UUIDGenerator;
+import com.wety.demo.core.datascope.DataScope;
 import com.wety.demo.core.datascope.DataScopeChecker;
 import com.wety.demo.core.misc.AppThreadLocal;
+import com.wety.demo.module.file.dto.GeneralResourcePageQueryDTO;
 import com.wety.demo.module.file.storage.FileStorageService;
 import com.wety.demo.module.file.vo.GeneralResourceVO;
 import com.wety.demo.module.user.constant.AccountTypeConst;
@@ -18,6 +20,9 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
@@ -49,6 +54,10 @@ import java.util.stream.Collectors;
 public class GeneralResourceService {
 
     private static final Logger log = LoggerFactory.getLogger(GeneralResourceService.class);
+
+    private static final Set<String> ALLOWED_SORT_COLUMNS = Set.of(
+            "id", "original", "storageType", "fileSize", "extension", "createTime"
+    );
 
     private static final DateTimeFormatter SUBDIR_FORMATTER = DateTimeFormatter.ofPattern("yyMMdd");
 
@@ -131,14 +140,75 @@ public class GeneralResourceService {
         entity.setOriginal(originalFilename);
         entity.setPath(relativePath);
         entity.setAbsolutePath(absolutePath);
+        entity.setStorageType(fileStorageService.storageType());
+        entity.setBucketName(fileStorageService.bucketName());
+        entity.setObjectKey(relativePath);
+        entity.setFileSize(file.getSize());
+        entity.setContentType(StringUtils.abbreviate(StringUtils.trimToNull(file.getContentType()), 120));
+        entity.setExtension(extension);
+        entity.setDeleted(GlobalConst.NOT);
         if (currentAccount != null && StringUtils.isNotBlank(currentAccount.getCode())) {
             entity.setOwnerCode(currentAccount.getCode());
+            entity.setCreateUser(currentAccount.getCode());
         }
         entity.setCreateTime(now);
         entity.setUpdateTime(now);
         generalResourceEntityRepository.save(entity);
 
         return new GeneralResourceVO(entity, serverHost);
+    }
+
+    /**
+     * 分页查询未删除的文件资源列表（受数据权限约束）。
+     *
+     * @param queryDTO 查询条件
+     * @return 文件资源分页列表
+     */
+    @DataScope(deptField = "", userField = "ownerCode")
+    public Page<GeneralResourceVO> listPageable(GeneralResourcePageQueryDTO queryDTO) {
+        GeneralResourcePageQueryDTO safeQuery = queryDTO != null ? queryDTO : new GeneralResourcePageQueryDTO();
+        safeQuery.setOriginal(StringUtils.trimToNull(safeQuery.getOriginal()));
+        safeQuery.setStorageType(StringUtils.trimToNull(safeQuery.getStorageType()));
+        safeQuery.setExtension(StringUtils.trimToNull(safeQuery.getExtension()));
+        safeQuery.setDeleted(GlobalConst.NOT);
+        if (safeQuery.getPageNumber() == null) {
+            safeQuery.setPageNumber(1);
+        }
+        if (safeQuery.getPageSize() == null) {
+            safeQuery.setPageSize(10);
+        }
+        Pageable pageable = safeQuery.getPageableWithDefault(ALLOWED_SORT_COLUMNS, Sort.Order.desc("createTime"));
+        Page<GeneralResourceEntity> page = generalResourceEntityRepository.findAll(safeQuery, pageable);
+        return page.map(entity -> new GeneralResourceVO(entity, serverHost));
+    }
+
+    /**
+     * 软删除指定文件资源并清理底层存储对象。
+     *
+     * @param code 资源业务编码
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteResource(String code) {
+        if (StringUtils.isBlank(code)) {
+            throw new CustomException("资源编码不能为空", 400);
+        }
+        GeneralResourceEntity entity = generalResourceEntityRepository.findByCode(code.trim())
+                .filter(item -> !GlobalConst.YESI.equals(item.getDeleted()))
+                .orElseThrow(() -> new CustomException("资源不存在或已删除", 404));
+
+        assertDownloadAccessible(entity);
+        entity.setDeleted(GlobalConst.YESI);
+        entity.setUpdateTime(new Date());
+        generalResourceEntityRepository.save(entity);
+
+        String relativePath = StringUtils.defaultIfBlank(entity.getObjectKey(), entity.getPath());
+        if (StringUtils.isNotBlank(relativePath)) {
+            try {
+                fileStorageService.delete(normalizeStorageRelativePath(relativePath));
+            } catch (Exception ex) {
+                log.warn("删除底层存储文件失败（数据库已完成软删除），code={}, path={}", code, relativePath, ex);
+            }
+        }
     }
 
     /**
@@ -225,6 +295,7 @@ public class GeneralResourceService {
             throw new CustomException("资源编码不能为空", 400);
         }
         GeneralResourceEntity entity = generalResourceEntityRepository.findByCode(code.trim())
+                .filter(item -> !GlobalConst.YESI.equals(item.getDeleted()))
                 .orElseThrow(() -> new CustomException("资源不存在[" + code + "]", 404));
 
         assertDownloadAccessible(entity);

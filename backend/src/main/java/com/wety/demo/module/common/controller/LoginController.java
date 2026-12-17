@@ -5,6 +5,8 @@ import com.wety.demo.common.util.SM2Utils;
 import com.wety.demo.core.annotation.LoginOnly;
 import com.wety.demo.core.annotation.NoLogin;
 import com.wety.demo.core.annotation.OperationLog;
+import com.wety.demo.core.annotation.RateLimit;
+import com.wety.demo.core.annotation.RepeatSubmit;
 import com.wety.demo.module.auditlog.constant.OperationType;
 import com.wety.demo.module.common.dto.EditPasswordDTO;
 import com.wety.demo.module.common.dto.LoginDTO;
@@ -87,6 +89,7 @@ public class LoginController {
      */
     @NoLogin
     @GetMapping(value = "/captcha")
+    @RateLimit(count = 30, windowSeconds = 60, limitType = RateLimit.LimitType.IP, message = "获取验证码过于频繁，请稍后再试")
     @Operation(summary = "00-01-01 获取无状态图形验证码")
     public CaptchaVO captcha() {
         return loginService.generateCaptcha();
@@ -99,6 +102,7 @@ public class LoginController {
      */
     @NoLogin
     @GetMapping(value = "/getVerifyImage")
+    @RateLimit(count = 30, windowSeconds = 60, limitType = RateLimit.LimitType.IP, message = "获取验证码过于频繁，请稍后再试")
     @Operation(summary = "00-01-01 获取图片验证码（兼容流式接口）", description = "登录前先获取验证码用于校验")
     public void getVerifyImage(HttpServletResponse res) {
         loginService.getVerifyImage(res);
@@ -112,6 +116,7 @@ public class LoginController {
      */
     @NoLogin
     @PostMapping(value = "/login")
+    @RateLimit(count = 20, windowSeconds = 60, limitType = RateLimit.LimitType.IP, message = "登录请求过于频繁，请稍后再试")
     @Operation(summary = "00-01-02 登录", description = "传递登录名、SM2 加密密码、验证码及 captchaKey")
     @ApiResponses(@ApiResponse(responseCode = "200", description = "登录成功返回一个带TOKEN的用户信息"))
     public AccountVo login(@Valid @RequestBody LoginDTO loginDTO) {
@@ -152,6 +157,8 @@ public class LoginController {
      */
     @LoginOnly
     @PostMapping(value = "/editPassword")
+    @RepeatSubmit(intervalMillis = 3000L)
+    @RateLimit(count = 10, windowSeconds = 60, limitType = RateLimit.LimitType.USER)
     @Operation(summary = "00-01-05 修改密码", description = "传入 SM2 加密的旧密码及新密码")
     @ApiResponses(@ApiResponse(responseCode = "200", description = "修改成功返回success"))
     public String editPassword(@Valid @RequestBody EditPasswordDTO editPasswordDTO) {
@@ -167,6 +174,7 @@ public class LoginController {
      */
     @LoginOnly
     @PostMapping(value = "/updateProfile")
+    @RepeatSubmit(intervalMillis = 3000L)
     @Operation(summary = "00-01-07 修改个人基本信息", description = "仅允许修改个人姓名、邮箱和手机号")
     @OperationLog(
             operationType = OperationType.UPDATE,

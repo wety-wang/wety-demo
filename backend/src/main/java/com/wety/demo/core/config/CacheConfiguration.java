@@ -3,6 +3,7 @@ package com.wety.demo.core.config;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.cache.caffeine.CaffeineCache;
@@ -48,13 +49,14 @@ public class CacheConfiguration {
     public static final String CACHE_SYS_CONFIG = "sysConfig";
 
     /**
-     * 基于 Caffeine 的多 TTL 缓存管理器。
+     * 基于 Caffeine 的多 TTL 缓存管理器（默认单机模式启用）。
      *
      * @param sessionTimeoutMillis 会话超时时间（毫秒）
      * @param lockMinutes          登录失败锁定分钟数
      * @return CacheManager 实例
      */
     @Bean
+    @ConditionalOnProperty(name = "application.cache.type", havingValue = "caffeine", matchIfMissing = true)
     public CacheManager cacheManager(
             @Value("${application.authentication.session.timeoutmillis:1800000}") long sessionTimeoutMillis,
             @Value("${application.authentication.login-fail.lock-minutes:15}") long lockMinutes) {

@@ -513,6 +513,46 @@ export default [
           access: ['103-02-00', '103-02-01'],
         },
       },
+      {
+        path: '/system/online',
+        name: 'SystemOnlineManage',
+        component: () => import('~/pages/system/online/index.vue'),
+        meta: {
+          title: '在线用户',
+          keepAlive: true,
+          access: ['103-03-00', '103-03-01'],
+        },
+      },
+      {
+        path: '/system/file',
+        name: 'SystemFileManage',
+        component: () => import('~/pages/system/file/index.vue'),
+        meta: {
+          title: '文件管理',
+          keepAlive: true,
+          access: ['103-04-00', '103-04-01'],
+        },
+      },
+      {
+        path: '/system/notice',
+        name: 'SystemNoticeManage',
+        component: () => import('~/pages/system/notice/index.vue'),
+        meta: {
+          title: '通知公告',
+          keepAlive: true,
+          access: ['103-05-00', '103-05-01'],
+        },
+      },
+      {
+        path: '/system/job',
+        name: 'SystemJobManage',
+        component: () => import('~/pages/system/job/index.vue'),
+        meta: {
+          title: '定时任务',
+          keepAlive: true,
+          access: ['103-06-00', '103-06-01'],
+        },
+      },
     ],
   },
   {

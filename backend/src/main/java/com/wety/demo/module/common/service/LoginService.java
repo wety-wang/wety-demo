@@ -1,5 +1,7 @@
 package com.wety.demo.module.common.service;
 
+import cn.hutool.http.useragent.UserAgent;
+import cn.hutool.http.useragent.UserAgentUtil;
 import com.wety.demo.common.constant.GlobalConst;
 import com.wety.demo.common.entity.AccountEntity;
 import com.wety.demo.common.entity.AccountEntityRepository;
@@ -23,7 +25,10 @@ import com.wety.demo.module.system.service.SysConfigService;
 import com.wety.demo.module.user.service.UserService;
 import com.wety.demo.module.user.vo.AccountDetailVO;
 import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -60,6 +65,9 @@ public class LoginService {
 
     @Value("${application.authentication.login-fail.lock-minutes:15}")
     private int loginFailLockMinutes = 15;
+
+    @Value("${application.authentication.session.timeoutmillis:1800000}")
+    private long sessionTimeoutMillis = 1_800_000L;
 
     @Resource
     private AccountSessionEntityRepository accountSessionEntityRepository;
@@ -179,11 +187,44 @@ public class LoginService {
             entity.setAccountCode(accountEntity.getCode());
             return entity;
         });
-        accountSessionEntity.setToken(token);
         Date now = new Date();
+        long timeout = Math.max(sessionTimeoutMillis, 60_000L);
+        accountSessionEntity.setCode(UUIDGenerator.generatorUUID());
+        accountSessionEntity.setLoginName(accountEntity.getLoginName());
+        accountSessionEntity.setUserName(accountEntity.getUserName());
+        accountSessionEntity.setToken(token);
+        accountSessionEntity.setLoginIp(AppThreadLocal.getInstance().getClientIp());
+        populateUserAgentInfo(accountSessionEntity);
+        accountSessionEntity.setLoginTime(now);
+        accountSessionEntity.setExpireTime(new Date(now.getTime() + timeout));
         accountSessionEntity.setCreateTime(now);
         accountSessionEntity.setUpdateTime(now);
         accountSessionEntityRepository.save(accountSessionEntity);
+    }
+
+    private void populateUserAgentInfo(AccountSessionEntity sessionEntity) {
+        ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        if (attrs == null) {
+            return;
+        }
+        HttpServletRequest request = attrs.getRequest();
+        String uaHeader = request.getHeader("User-Agent");
+        if (StringUtils.isBlank(uaHeader)) {
+            return;
+        }
+        try {
+            UserAgent ua = UserAgentUtil.parse(uaHeader);
+            if (ua != null) {
+                if (ua.getBrowser() != null) {
+                    sessionEntity.setBrowser(StringUtils.abbreviate(ua.getBrowser().getName(), 100));
+                }
+                if (ua.getOs() != null) {
+                    sessionEntity.setOs(StringUtils.abbreviate(ua.getOs().getName(), 100));
+                }
+            }
+        } catch (Exception ex) {
+            log.debug("解析登录 User-Agent 失败", ex);
+        }
     }
 
     /**

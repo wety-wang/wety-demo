@@ -5,8 +5,29 @@ import type { FormItemSchema } from '~@/components/query-form-card/schema'
 import { Tag } from 'ant-design-vue'
 import dayjs from 'dayjs'
 import { h } from 'vue'
-import { listLoginLogPageable } from '~@/api/audit-log/login'
+import { exportLoginLogs, listLoginLogPageable } from '~@/api/audit-log/login'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
+
+const { hasAccess } = useAccess()
+const lastQueryParams = ref<Record<string, any>>({})
+const exporting = ref(false)
+
+async function queryLoginLogs(params: Record<string, any>) {
+  lastQueryParams.value = { ...params }
+  return listLoginLogPageable(params as any)
+}
+
+async function handleExport() {
+  if (exporting.value)
+    return
+  exporting.value = true
+  try {
+    await exportLoginLogs(lastQueryParams.value)
+  }
+  finally {
+    exporting.value = false
+  }
+}
 
 // 结果枚举映射
 const ResultMap: Record<any, { label: string, value: string, color: string }> = {
@@ -74,11 +95,17 @@ const formSchema: FormItemSchema[] = [
       title="登录日志"
       :columns="columns"
       :form-schema="formSchema"
-      :query-api="async (params) => await listLoginLogPageable(params)"
+      :query-api="queryLoginLogs"
       :table-props="{
         scroll: { x: 'max-content' },
         bordered: true,
       }"
-    />
+    >
+      <template #table-extra>
+        <a-button v-if="hasAccess('102-01-02')" :loading="exporting" @click="handleExport">
+          导出
+        </a-button>
+      </template>
+    </SuperTableCard>
   </page-container>
 </template>

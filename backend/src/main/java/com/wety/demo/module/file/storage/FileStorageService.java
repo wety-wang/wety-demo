@@ -35,4 +35,22 @@ public interface FileStorageService {
      * @return true 表示删除成功，false 表示文件不存在
      */
     boolean delete(String relativePath);
+
+    /**
+     * 当前存储驱动标识（如 {@code LOCAL}、{@code S3}）。
+     *
+     * @return 存储驱动类型
+     */
+    default String storageType() {
+        return "LOCAL";
+    }
+
+    /**
+     * 当前存储桶名称（本地存储返回 null）。
+     *
+     * @return 存储桶名称
+     */
+    default String bucketName() {
+        return null;
+    }
 }

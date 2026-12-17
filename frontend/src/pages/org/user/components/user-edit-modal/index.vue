@@ -7,7 +7,7 @@ import { message } from 'ant-design-vue'
 import { queryDeptTree } from '~@/api/org/dept'
 import { listAllPosition } from '~@/api/org/position'
 import { listAllRole } from '~@/api/org/role'
-import { addUser, updateUser } from '~@/api/org/user'
+import { addUser, queryUser, updateUser } from '~@/api/org/user'
 
 const emit = defineEmits<(e: 'ok') => void>()
 
@@ -90,7 +90,8 @@ async function open(options: OpenOptions = {}) {
   await loadOptions()
 
   if (options.record?.code) {
-    const record = options.record
+    const detail = await queryUser({ code: options.record.code }).catch(() => options.record!)
+    const record = detail || options.record
     isUpdate.value = true
     isTargetSuperAdmin.value = record.superAdmin === 1
     formData.code = record.code

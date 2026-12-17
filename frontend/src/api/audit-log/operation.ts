@@ -1,5 +1,6 @@
 import type { CodeNameDTO } from '~@/api/constant'
 import type { PageQuery, PageResult } from '~@/utils/pagination'
+import { downloadBlobPost } from '~@/utils/download'
 
 export interface OperationLogInfoVO {
   modelCode?: string
@@ -58,4 +59,9 @@ export async function queryModuleTree() {
 // 查询所有用户列表
 export async function listAllUser() {
   return useGet<CodeNameDTO[]>('/bac/log/operationLog/listAllUser')
+}
+
+// 导出操作日志
+export async function exportOperationLogs(params: Partial<OperationLogPageQuery>) {
+  return downloadBlobPost('/bac/log/operationLog/export', params, '操作日志.xlsx')
 }

@@ -49,7 +49,7 @@ wety-demo/
 | 组件 | 版本 / 选型 | 用途说明 |
 | --- | --- | --- |
 | Java / Spring Boot | JDK 21 / Spring Boot 3.5.16 | 核心运行环境与 Web MVC 容器 |
-| 持久化 | Spring Data JPA + MySQL 8.0 + Druid 1.2.28 | 数据访问、`BaseRepository` 动态条件查询（已关闭 `ddl-auto` 自动改表） |
+| 持久化 | Spring Data JPA + MySQL 8.0 + Druid 1.2.28 + Flyway | 数据访问、`BaseRepository` 动态条件查询（已关闭 `ddl-auto` 自动改表，采用 Flyway 版本化迁移） |
 | 缓存与异步 | Spring Cache + Caffeine + `@EnableAsync` | 验证码、会话、登录失败计数、部门树、字典、参数缓存与异步审计 |
 | 安全与加密 | BouncyCastle 1.80（SM2 `C1C2C3`）+ Spring Security Crypto（BCrypt） | 前端密码 SM2 加密传输、服务端 BCrypt 哈希校验 |
 | 接口校验与文档 | `spring-boot-starter-validation` + Knife4j 4.5.0 / SpringDoc 2.8.9 | DTO Bean Validation 校验；Swagger 仅在非生产环境开启 |
@@ -120,11 +120,15 @@ flowchart LR
    - Node.js **20.15+**（推荐 22）、pnpm **10.17.1**
 
 2. **初始化数据库**：
-   ```bash
-   mysql -h 127.0.0.1 -P 3307 -u root -p -e "CREATE DATABASE IF NOT EXISTS wety_demo DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;"
-   mysql -h 127.0.0.1 -P 3307 -u root -p wety_demo < backend/deploy/sql/init-db.sql
-   ```
-   > 若是从历史旧库升级，请按顺序执行 `backend/deploy/sql/upgrade-v1-scaffold-hardening.sql`。
+   - **方式 A（推荐，Flyway 自动迁移）**：仅创建空库，启动后端时将自动按顺序执行 `backend/src/main/resources/db/migration/` 下的 `V0` → `V1` → `V2` 脚本：
+     ```bash
+     mysql -h 127.0.0.1 -P 3307 -u root -p -e "CREATE DATABASE IF NOT EXISTS wety_demo DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;"
+     ```
+   - **方式 B（手动执行基线 SQL）**：如需由 DBA/人工预先建库建表，可执行全量脚本（应用配置了 `baseline-on-migrate: true`、`baseline-version: 2`，启动时会自动对齐基线）：
+     ```bash
+     mysql -h 127.0.0.1 -P 3307 -u root -p wety_demo < backend/deploy/sql/init-db.sql
+     ```
+   > 若是从历史旧库升级，或需了解 Flyway 详细使用规范、故障排查及生产开关配置，请查阅 [数据库迁移与Flyway使用指南](docs/00-公共资料/数据库迁移与Flyway使用指南.md)。
 
 3. **启动后端**（默认端口 `6676`，激活 `dev` profile）：
    ```bash

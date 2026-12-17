@@ -23,6 +23,8 @@ const instance: AxiosInstance = axios.create({
   headers: { 'Content-Type': ContentTypeEnum.JSON },
 })
 
+export { instance as requestInstance }
+
 const axiosLoading = new AxiosLoading()
 
 /** 401 跳转登录互斥锁，防止并发请求失效时重复弹窗与重复跳转 */

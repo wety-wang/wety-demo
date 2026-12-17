@@ -6,8 +6,29 @@ import type { FormItemSchema } from '~@/components/query-form-card/schema'
 import { Tag } from 'ant-design-vue'
 import dayjs from 'dayjs'
 import { h } from 'vue'
-import { listAllUser, listOperationLogPageable, queryModuleTree } from '~@/api/audit-log/operation'
+import { exportOperationLogs, listAllUser, listOperationLogPageable, queryModuleTree } from '~@/api/audit-log/operation'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
+
+const { hasAccess } = useAccess()
+const lastQueryParams = ref<Record<string, any>>({})
+const exporting = ref(false)
+
+async function queryOperationLogs(params: Record<string, any>) {
+  lastQueryParams.value = { ...params }
+  return listOperationLogPageable(params as any)
+}
+
+async function handleExport() {
+  if (exporting.value)
+    return
+  exporting.value = true
+  try {
+    await exportOperationLogs(lastQueryParams.value)
+  }
+  finally {
+    exporting.value = false
+  }
+}
 
 // 操作类型枚举映射
 const OperationTypeMap: Record<any, { label: string, value: string }> = {
@@ -128,11 +149,17 @@ onMounted(async () => {
       title="操作日志"
       :columns="columns"
       :form-schema="formSchema"
-      :query-api="async (params) => await listOperationLogPageable(params)"
+      :query-api="queryOperationLogs"
       :table-props="{
         scroll: { x: 'max-content' },
         bordered: true,
       }"
-    />
+    >
+      <template #table-extra>
+        <a-button v-if="hasAccess('102-02-02')" :loading="exporting" @click="handleExport">
+          导出
+        </a-button>
+      </template>
+    </SuperTableCard>
   </page-container>
 </template>

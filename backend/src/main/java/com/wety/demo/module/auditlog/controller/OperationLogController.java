@@ -2,19 +2,24 @@ package com.wety.demo.module.auditlog.controller;
 
 import com.wety.demo.common.constant.GlobalConst;
 import com.wety.demo.common.dto.CodeNameDTO;
+import com.wety.demo.common.excel.ExcelUtils;
 import com.wety.demo.core.annotation.LoginOnly;
 import com.wety.demo.core.annotation.OperationLog;
 import com.wety.demo.core.annotation.Permission;
 import com.wety.demo.core.annotation.PermissionHolder;
+import com.wety.demo.core.annotation.RateLimit;
 import com.wety.demo.core.authorization.PermissionCache;
+import com.wety.demo.module.auditlog.constant.OperationType;
 import com.wety.demo.module.auditlog.dto.OperationLogPageQueryDTO;
 import com.wety.demo.module.auditlog.service.OperationLogService;
 import com.wety.demo.module.auditlog.util.LogDescriptionBuilder;
+import com.wety.demo.module.auditlog.vo.OperationLogExportExcelVO;
 import com.wety.demo.module.auditlog.vo.OperationLogInfoVO;
 import com.wety.demo.module.user.service.UserService;
-import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
@@ -57,6 +62,25 @@ public class OperationLogController {
     @Permission(code = "102-02-01", parentCode = "102-02-00", name = "查看列表", leafNode = GlobalConst.YES, order = 1)
     public Page<OperationLogInfoVO> listPageable(@Valid @RequestBody OperationLogPageQueryDTO queryDTO) {
         return operationLogService.listOperationLogPageable(queryDTO);
+    }
+
+    /**
+     * 导出操作审计日志（二进制流下载）。
+     *
+     * @param response HTTP 响应
+     * @param queryDTO 查询条件
+     */
+    @PostMapping(value = "/export")
+    @RateLimit(count = 10, windowSeconds = 60, limitType = RateLimit.LimitType.USER)
+    @Operation(summary = "导出操作日志")
+    @Permission(code = "102-02-02", parentCode = "102-02-00", name = "导出操作日志", leafNode = GlobalConst.YES, order = 2)
+    @OperationLog(
+            operationType = OperationType.QUERY,
+            descriptionTemplate = "'导出操作日志'"
+    )
+    public void export(HttpServletResponse response, @RequestBody(required = false) OperationLogPageQueryDTO queryDTO) {
+        List<OperationLogExportExcelVO> rows = operationLogService.listExportLogs(queryDTO);
+        ExcelUtils.exportExcel(response, "操作日志", "操作日志", OperationLogExportExcelVO.class, rows);
     }
 
     /**

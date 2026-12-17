@@ -156,8 +156,10 @@ public class AuthenticationCheckerImpl implements AuthenticationChecker<AccountE
             sessionCache.put(cached.getToken(), cached);
         }
         try {
+            long timeout = loginSessionTimeoutMillis != null ? Math.max(loginSessionTimeoutMillis, 60_000L) : 1_800_000L;
             accountSessionRepository.findFirstByTokenOrderByIdDesc(cached.getToken()).ifPresent(session -> {
                 session.setUpdateTime(new Date(now));
+                session.setExpireTime(new Date(now + timeout));
                 accountSessionRepository.save(session);
             });
         } catch (Exception ex) {
@@ -179,9 +181,12 @@ public class AuthenticationCheckerImpl implements AuthenticationChecker<AccountE
 
         private static final long serialVersionUID = 1L;
 
-        private final AccountEntity account;
-        private final String token;
+        private AccountEntity account;
+        private String token;
         private volatile long lastUpdateTimeMillis;
+
+        public CachedAuthSession() {
+        }
 
         public CachedAuthSession(AccountEntity account, String token, long lastUpdateTimeMillis) {
             this.account = account;
@@ -193,8 +198,16 @@ public class AuthenticationCheckerImpl implements AuthenticationChecker<AccountE
             return account;
         }
 
+        public void setAccount(AccountEntity account) {
+            this.account = account;
+        }
+
         public String getToken() {
             return token;
+        }
+
+        public void setToken(String token) {
+            this.token = token;
         }
 
         public long getLastUpdateTimeMillis() {

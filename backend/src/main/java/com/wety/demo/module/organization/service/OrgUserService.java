@@ -1,6 +1,12 @@
 package com.wety.demo.module.organization.service;
 
 import com.wety.demo.common.constant.GlobalConst;
+import com.wety.demo.common.excel.ExcelImportResultVO;
+import com.wety.demo.common.excel.ExcelImportRowErrorVO;
+import com.wety.demo.module.organization.dto.OrgUserImportExcelVO;
+import com.wety.demo.module.organization.vo.OrgUserExportExcelVO;
+import com.wety.demo.module.system.service.SysDictService;
+import com.wety.demo.module.system.vo.SysDictItemVO;
 import com.wety.demo.common.entity.AccountDeptLinkEntity;
 import com.wety.demo.common.entity.AccountDeptLinkEntityRepository;
 import com.wety.demo.common.entity.AccountEntity;
@@ -34,6 +40,7 @@ import com.wety.demo.module.organization.dto.OrgUserResetPasswordDTO;
 import com.wety.demo.module.organization.dto.OrgUserStatusUpdateDTO;
 import com.wety.demo.module.organization.dto.OrgUserUpdateDTO;
 import com.wety.demo.module.organization.vo.OrgUserInfoVO;
+import com.wety.demo.module.system.service.OnlineSessionService;
 import com.wety.demo.module.system.service.SysConfigService;
 import com.wety.demo.module.user.constant.AccountTypeConst;
 import org.apache.commons.lang3.StringUtils;
@@ -130,6 +137,12 @@ public class OrgUserService {
 
     @Resource
     private SysConfigService sysConfigService;
+
+    @Resource
+    private OnlineSessionService onlineSessionService;
+
+    @Resource
+    private SysDictService sysDictService;
 
     /**
      * 分页查询用户列表（受数据权限引擎自动过滤）。
@@ -390,7 +403,7 @@ public class OrgUserService {
         accountDeptLinkEntityRepository.deleteByAccountCode(entity.getCode());
         accountPositionLinkEntityRepository.deleteByAccountCode(entity.getCode());
         accountRoleLinkEntityRepository.deleteByAccountCode(entity.getCode());
-        accountSessionEntityRepository.deleteByAccountCode(entity.getCode());
+        invalidateUserSessions(entity.getCode());
 
         log.info("软删除用户成功，code: {}", entity.getCode());
     }
@@ -427,7 +440,7 @@ public class OrgUserService {
         accountEntityRepository.save(entity);
 
         if (ACCOUNT_DISABLED.equals(targetDisabled)) {
-            accountSessionEntityRepository.deleteByAccountCode(entity.getCode());
+            invalidateUserSessions(entity.getCode());
         }
 
         log.info("更新用户状态成功，code: {}, disabled: {}", entity.getCode(), targetDisabled);
@@ -459,8 +472,16 @@ public class OrgUserService {
         accountEntityRepository.save(entity);
 
         // 重置密码后清除目标账号会话，要求使用新密码重新登录
-        accountSessionEntityRepository.deleteByAccountCode(entity.getCode());
+        invalidateUserSessions(entity.getCode());
         log.info("重置用户密码成功，code: {}", entity.getCode());
+    }
+
+    private void invalidateUserSessions(String accountCode) {
+        if (onlineSessionService != null) {
+            onlineSessionService.invalidateByAccountCode(accountCode);
+            return;
+        }
+        accountSessionEntityRepository.deleteByAccountCode(accountCode);
     }
 
     /**
@@ -819,5 +840,137 @@ public class OrgUserService {
         }
         return GlobalConst.YESI.equals(account.getSuperAdmin())
                 || AccountTypeConst.ADMIN.equals(account.getType());
+    }
+
+    /**
+     * 按筛选条件导出用户列表（受数据权限约束，单次最多导出 5000 条）。
+     *
+     * @param queryDTO 查询条件
+     * @return 用户 Excel 导出列表
+     */
+    @DataScope(deptField = "primaryDeptCode", userField = "code")
+    public List<OrgUserExportExcelVO> listExportUsers(OrgUserPageQueryDTO queryDTO) {
+        OrgUserPageQueryDTO safeQuery = queryDTO != null ? queryDTO : new OrgUserPageQueryDTO();
+        Map<String, String> statusMap = loadAccountStatusDictMap();
+        List<OrgUserExportExcelVO> result = new ArrayList<>();
+        int pageNum = 1;
+        while (pageNum <= 25) {
+            safeQuery.setPageNumber(pageNum);
+            safeQuery.setPageSize(200);
+            Page<OrgUserInfoVO> page = listPageable(safeQuery);
+            for (OrgUserInfoVO vo : page.getContent()) {
+                String statusKey = String.valueOf(vo.getDisabled());
+                String label = statusMap.getOrDefault(statusKey, Integer.valueOf(1).equals(vo.getDisabled()) ? "禁用" : "正常");
+                result.add(OrgUserExportExcelVO.from(vo, label));
+            }
+            if (!page.hasNext()) {
+                break;
+            }
+            pageNum++;
+        }
+        return result;
+    }
+
+    /**
+     * 批量导入组织用户（逐行校验，合法行入库，非法行汇总错误明细返回）。
+     *
+     * @param rows Excel 解析行集合
+     * @return 导入汇总结果
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ExcelImportResultVO importUsers(List<OrgUserImportExcelVO> rows) {
+        ExcelImportResultVO result = new ExcelImportResultVO();
+        if (CollectionUtils.isEmpty(rows)) {
+            return result;
+        }
+        result.setTotalCount(rows.size());
+        AccountEntity currentAccount = AppThreadLocal.getInstance().getCurrentAccount();
+        int minLength = getPasswordMinLength();
+        PasswordEncoder encoder = passwordEncoder != null ? passwordEncoder : new BCryptPasswordEncoder();
+
+        int successCount = 0;
+        for (int i = 0; i < rows.size(); i++) {
+            int excelRowNum = i + 2;
+            OrgUserImportExcelVO row = rows.get(i);
+            try {
+                if (row == null || StringUtils.isBlank(row.getLoginName())) {
+                    throw new CustomException("登录名不能为空");
+                }
+                if (StringUtils.isBlank(row.getUserName())) {
+                    throw new CustomException("用户姓名不能为空");
+                }
+                if (StringUtils.isBlank(row.getPassword())) {
+                    throw new CustomException("初始密码不能为空");
+                }
+                if (StringUtils.isBlank(row.getPrimaryDeptCode())) {
+                    throw new CustomException("主部门编码不能为空");
+                }
+                String loginName = row.getLoginName().trim();
+                String userName = row.getUserName().trim();
+                String rawPassword = row.getPassword().trim();
+                String deptCode = row.getPrimaryDeptCode().trim();
+
+                if (rawPassword.length() < minLength || rawPassword.length() > PASSWORD_MAX_LENGTH) {
+                    throw new CustomException("密码长度必须在" + minLength + "到" + PASSWORD_MAX_LENGTH + "位之间");
+                }
+                if (accountEntityRepository.existsByLoginName(loginName)) {
+                    throw new CustomException("登录名已存在：" + loginName);
+                }
+                deptEntityRepository.findByCodeAndDeleted(deptCode, GlobalConst.NOT)
+                        .orElseThrow(() -> new CustomException("主部门编码不存在：" + deptCode));
+                if (!isSuperAdmin(currentAccount)) {
+                    dataScopeChecker.assertAccessible(deptCode, null);
+                }
+
+                Integer disabled = "禁用".equals(StringUtils.trimToEmpty(row.getStatusLabel()))
+                        || "1".equals(StringUtils.trimToEmpty(row.getStatusLabel()))
+                        ? ACCOUNT_DISABLED
+                        : ACCOUNT_ENABLED;
+
+                Date now = new Date();
+                AccountEntity entity = new AccountEntity();
+                entity.setCode(UUIDGenerator.generatorUUID());
+                entity.setLoginName(loginName);
+                entity.setUserName(userName);
+                entity.setPassword(encoder.encode(rawPassword));
+                entity.setEmail(StringUtils.trimToNull(row.getEmail()));
+                entity.setPhoneNumber(StringUtils.trimToNull(row.getPhoneNumber()));
+                entity.setDisabled(disabled);
+                entity.setType(AccountTypeConst.NORMAL);
+                entity.setSuperAdmin(GlobalConst.NOT);
+                entity.setPrimaryDeptCode(deptCode);
+                entity.setCreateUser(currentAccount != null ? currentAccount.getCode() : null);
+                entity.setDeleted(GlobalConst.NOT);
+                entity.setCreateTime(now);
+                entity.setUpdateTime(now);
+                accountEntityRepository.save(entity);
+                syncPrimaryDeptLink(entity.getCode(), deptCode, now);
+                successCount++;
+            } catch (Exception ex) {
+                result.getErrors().add(new ExcelImportRowErrorVO(excelRowNum, ex.getMessage()));
+            }
+        }
+        result.setSuccessCount(successCount);
+        result.setFailCount(result.getErrors().size());
+        return result;
+    }
+
+    private Map<String, String> loadAccountStatusDictMap() {
+        if (sysDictService == null) {
+            return Collections.emptyMap();
+        }
+        try {
+            List<SysDictItemVO> items = sysDictService.listByType("sys_account_disabled");
+            if (CollectionUtils.isEmpty(items)) {
+                return Collections.emptyMap();
+            }
+            Map<String, String> map = new HashMap<>();
+            for (SysDictItemVO item : items) {
+                map.put(item.getItemValue(), item.getItemLabel());
+            }
+            return map;
+        } catch (Exception ex) {
+            return Collections.emptyMap();
+        }
     }
 }

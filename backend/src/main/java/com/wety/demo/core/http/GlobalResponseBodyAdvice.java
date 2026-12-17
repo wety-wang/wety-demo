@@ -18,6 +18,7 @@ import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -48,6 +49,7 @@ public class GlobalResponseBodyAdvice implements ResponseBodyAdvice<Object> {
         if (ResponseResult.class.isAssignableFrom(paramType)
                 || ResponseEntity.class.isAssignableFrom(paramType)
                 || Resource.class.isAssignableFrom(paramType)
+                || ResponseBodyEmitter.class.isAssignableFrom(paramType)
                 || byte[].class.equals(paramType)
                 || void.class.equals(paramType)
                 || Void.class.equals(paramType)) {
