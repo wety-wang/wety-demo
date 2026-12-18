@@ -142,7 +142,7 @@ defineExpose({ open })
     <a-table
       :data-source="dataSource"
       :loading="loading"
-      :pagination="{ current: pageNumber, pageSize, total, onChange: (p, s) => { pageNumber = p; pageSize = s; fetchList() } }"
+      :pagination="{ current: pageNumber, pageSize, total, onChange: (p: number, s: number) => { pageNumber = p; pageSize = s; fetchList() } }"
       row-key="accountCode"
       bordered
       size="middle"
@@ -170,7 +170,7 @@ defineExpose({ open })
       <a-table
         :data-source="addTableData"
         :loading="addLoading"
-        :pagination="{ current: addPageNumber, pageSize: addPageSize, total: addTotalComputed, onChange: (p, s) => { addPageNumber = p; addPageSize = s } }"
+        :pagination="{ current: addPageNumber, pageSize: addPageSize, total: addTotalComputed, onChange: (p: number, s: number) => { addPageNumber = p; addPageSize = s } }"
         row-key="code"
         bordered
         size="middle"
