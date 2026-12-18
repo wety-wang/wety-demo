@@ -77,11 +77,11 @@ defineExpose({ open })
 </script>
 
 <template>
-  <a-modal
+  <CrudModal
     v-model:open="visible"
     :title="isUpdate ? '修改角色' : '新增角色'"
     :confirm-loading="confirmLoading"
-    width="500px"
+    :width="500"
     @ok="handleOk"
     @cancel="close"
   >
@@ -104,5 +104,5 @@ defineExpose({ open })
         />
       </a-form-item>
     </a-form>
-  </a-modal>
+  </CrudModal>
 </template>

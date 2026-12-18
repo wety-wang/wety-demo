@@ -10,13 +10,14 @@ QueryFormCard 是一个通用查询表单组件，支持基础/高级查询项�
 ## 快速开始（最小用法）
 ```vue
 <script setup lang="ts">
-import QueryFormCard from '~@/components/query-form-card/index.vue'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
+import QueryFormCard from '~@/components/query-form-card/index.vue'
 
 const formSchema: FormItemSchema[] = [
   { name: 'accountLoginName', label: '登录名', type: 'input', required: true },
   { name: 'result', label: '结果', type: 'select', advanced: true, options: [
-    { label: '成功', value: 'success' }, { label: '失败', value: 'faild' }
+    { label: '成功', value: 'success' },
+    { label: '失败', value: 'faild' }
   ] },
 ]
 const queryParams = reactive<Record<string, any>>({})
@@ -29,7 +30,7 @@ function handleReset(params: Record<string, any>) { /* 重置后的条件 */ }
   <QueryFormCard
     :form-schema="formSchema"
     :model-value="queryParams"
-    @update:modelValue="(v) => Object.assign(queryParams, v || {})"
+    @update:model-value="(v) => Object.assign(queryParams, v || {})"
     @submit="handleSubmit"
     @reset="handleReset"
   />
@@ -60,10 +61,14 @@ function handleReset(params: Record<string, any>) { /* 重置后的条件 */ }
   - `label: string` 标签文本。
   - `type?: 'input' | 'select' | 'radio' | 'checkbox' | 'date' | 'daterange' | 'datetime' | 'time' | 'treeSelect'` 组件类型，默认 `input`。
   - `advanced?: boolean` 是否为高级查询项（收起时隐藏）。
-  - `span?: number` 列栅格宽度，默认 `8`。
+  - `hidden?: boolean | ((queryParams: Record<string, any>) => boolean)` 是否隐藏字段（支持函数联动）。
+  - `span?: number` 固定列栅格宽度；未传时默认采用响应式断点（`xs:24, sm:12, md:12, lg:8, xl:6`）。
+  - `xs?: number` / `sm?: number` / `md?: number` / `lg?: number` / `xl?: number` 自定义响应式断点列宽。
   - `placeholder?: string` 占位提示。
   - `required?: boolean` 是否必填（默认根据 `rules` 推断）。
   - `rules?: any[]` 校验规则数组（优先级高于 `required`）。
+  - `loadOptions?: () => Promise<FormOptionItem[]>` 异步选项加载器（组件挂载时自动执行）。
+  - `rangeFields?: [string, string]` 仅对 `daterange` 生效，提交时自动拆分为起止字段（如 `['startTime', 'endTime']`）。
 - 选择型：
   - `options?: { label: string; value: any; children?: any[] }[]` 选项集（select/radio/checkbox）。对于 `treeSelect`，`options` 可包含 `children` 构造树形结构。
 - 组件属性：
@@ -114,8 +119,8 @@ function handleReset(params: Record<string, any>) { /* 重置后的条件 */ }
 ### 最小示例：标准日期/范围
 ```vue
 <script setup lang="ts">
-import QueryFormCard from '~@/components/query-form-card/index.vue'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
+import QueryFormCard from '~@/components/query-form-card/index.vue'
 
 const formSchema: FormItemSchema[] = [
   { name: 'date', label: '日期', type: 'date' },
@@ -132,8 +137,8 @@ const queryParams = reactive<Record<string, any>>({})
 ### 日期时间与独立时间（含中文注释）
 ```vue
 <script setup lang="ts">
-import QueryFormCard from '~@/components/query-form-card/index.vue'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
+import QueryFormCard from '~@/components/query-form-card/index.vue'
 
 // 通过 componentProps.valueFormat 可覆盖默认输出格式
 const formSchema: FormItemSchema[] = [
@@ -168,7 +173,7 @@ const formSchema: FormItemSchema[] = [
 ```vue
 <script setup lang="ts">
 // 远端搜索（客户端类型）示例：输入关键字后 300ms 防抖触发
-const clientTypeOptions = ref<{ label: string; value: string }[]>([])
+const clientTypeOptions = ref<{ label: string, value: string }[]>([])
 let timer: any = null
 function searchClientTypes(keyword: string) {
   clearTimeout(timer)
@@ -227,13 +232,15 @@ function searchClientTypes(keyword: string) {
 ### 1) TreeSelect 单选（默认只传选中值）
 ```vue
 <script setup lang="ts">
-import QueryFormCard from '~@/components/query-form-card/index.vue'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
+import QueryFormCard from '~@/components/query-form-card/index.vue'
 
 const formSchema: FormItemSchema[] = [
   // 单选：选择模块
   {
-    name: 'modelCode', label: '模块', type: 'treeSelect',
+    name: 'modelCode',
+    label: '模块',
+    type: 'treeSelect',
     // 树数据可放在 options（支持 children）或 componentProps.treeData
     options: [
       { label: '审计', value: 'audit', children: [
@@ -255,17 +262,19 @@ const queryParams = reactive<Record<string, any>>({})
 ### 2) TreeSelect 多选（默认仅传叶子，支持包含父级）
 ```vue
 <script setup lang="ts">
-import QueryFormCard from '~@/components/query-form-card/index.vue'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
+import QueryFormCard from '~@/components/query-form-card/index.vue'
 
 const formSchema: FormItemSchema[] = [
   {
-    name: 'modelCodes', label: '模块', type: 'treeSelect',
+    name: 'modelCodes',
+    label: '模块',
+    type: 'treeSelect',
     // 默认 leaf：仅传叶子节点；如需同时传父级，设为 'all'
     valueStrategy: 'leaf',
     componentProps: {
-      treeCheckable: true,  // 开启复选框多选
-      multiple: true,       // 或仅使用 treeCheckable 亦可
+      treeCheckable: true, // 开启复选框多选
+      multiple: true, // 或仅使用 treeCheckable 亦可
       allowClear: true,
       showSearch: true,
       // 若后端返回字段不是 { title, value, children }，可用 fieldNames 映射：
@@ -352,3 +361,28 @@ const formSchema: FormItemSchema[] = [
 - 如需完全自定义过滤逻辑，可使用：
   - Select：`componentProps.filterOption?: (input, option) => boolean`
   - TreeSelect：`componentProps.filterTreeNode?: (input, treeNode) => boolean`
+
+## 日期范围拆分与异步选项加载示例
+
+```ts
+const formSchema: FormItemSchema[] = [
+  // 日期范围自动拆分为 startTime 与 endTime 两个平铺参数
+  {
+    name: 'dateRange',
+    label: '创建时间',
+    type: 'daterange',
+    rangeFields: ['startTime', 'endTime'],
+  },
+  // 挂载时自动异步加载下拉选项（自动维护 loading 态）
+  {
+    name: 'accountCodes',
+    label: '操作用户',
+    type: 'select',
+    loadOptions: async () => {
+      const users = await listAllUser()
+      return users.map(u => ({ label: u.name, value: u.code }))
+    },
+    componentProps: { mode: 'multiple', maxTagCount: 2 },
+  },
+]
+```

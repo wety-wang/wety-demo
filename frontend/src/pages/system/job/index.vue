@@ -2,10 +2,12 @@
 import type { TableColumnType } from 'ant-design-vue'
 import type { SysJobVO } from '~@/api/system/job'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
-import { message, Modal } from 'ant-design-vue'
+import type { TableActionItem } from '~@/components/table-actions/index.vue'
+import { message } from 'ant-design-vue'
 import { deleteJob, listJobPageable, runJobOnce, updateJobStatus } from '~@/api/system/job'
 import DictTag from '~@/components/dict-tag/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
+import TableActions from '~@/components/table-actions/index.vue'
 import JobEditModal from './components/job-edit-modal/index.vue'
 import JobLogDrawer from './components/job-log-drawer/index.vue'
 
@@ -99,49 +101,66 @@ function openLogs(record: SysJobVO | Record<string, any>) {
   logDrawerRef.value?.open(record as SysJobVO)
 }
 
-function handleToggleStatus(record: SysJobVO | Record<string, any>) {
+function buildRowActions(record: SysJobVO | Record<string, any>): TableActionItem[] {
   const job = record as SysJobVO
-  const target = job.status === 1 ? 0 : 1
-  const text = target === 1 ? '恢复运行' : '暂停'
-  Modal.confirm({
-    title: `确认${text}该任务？`,
-    content: `确定${text}定时任务【${job.jobName}】？`,
-    async onOk() {
-      await updateJobStatus({ code: job.code, status: target })
-      message.success(`${text}成功`)
-      superRef.value?.initQuery()
+  const targetStatus = job.status === 1 ? 0 : 1
+  const toggleText = targetStatus === 1 ? '恢复运行' : '暂停'
+  return [
+    {
+      label: '修改',
+      access: '103-06-03',
+      onClick: () => openEdit(job),
     },
-  })
-}
-
-function handleRunOnce(record: SysJobVO | Record<string, any>) {
-  const job = record as SysJobVO
-  Modal.confirm({
-    title: '确认立即执行一次？',
-    content: `确定立即异步触发一次【${job.jobName}】？`,
-    async onOk() {
-      await runJobOnce({ code: job.code })
-      message.success('已触发执行，请稍后查看执行日志')
+    {
+      label: job.status === 1 ? '暂停' : '启用',
+      access: '103-06-05',
+      confirm: {
+        title: `确认${toggleText}该任务？`,
+        content: `确定${toggleText}定时任务【${job.jobName}】？`,
+      },
+      onClick: async () => {
+        await updateJobStatus({ code: job.code, status: targetStatus })
+        message.success(`${toggleText}成功`)
+        superRef.value?.initQuery()
+      },
     },
-  })
-}
-
-function handleDelete(record: SysJobVO | Record<string, any>) {
-  const job = record as SysJobVO
-  Modal.confirm({
-    title: '确认删除该任务？',
-    content: `确定删除定时任务【${job.jobName}】？`,
-    async onOk() {
-      await deleteJob({ code: job.code })
-      message.success('删除成功')
-      superRef.value?.initQuery()
+    {
+      label: '执行一次',
+      access: '103-06-05',
+      confirm: {
+        title: '确认立即执行一次？',
+        content: `确定立即异步触发一次【${job.jobName}】？`,
+      },
+      onClick: async () => {
+        await runJobOnce({ code: job.code })
+        message.success('已触发执行，请稍后查看执行日志')
+      },
     },
-  })
+    {
+      label: '日志',
+      access: '103-06-06',
+      onClick: () => openLogs(job),
+    },
+    {
+      label: '删除',
+      access: '103-06-04',
+      danger: true,
+      confirm: {
+        title: '确认删除该任务？',
+        content: `确定删除定时任务【${job.jobName}】？`,
+      },
+      onClick: async () => {
+        await deleteJob({ code: job.code })
+        message.success('删除成功')
+        superRef.value?.initQuery()
+      },
+    },
+  ]
 }
 </script>
 
 <template>
-  <page-container>
+  <page-container full-height>
     <SuperTableCard
       ref="superRef"
       title="定时任务"
@@ -165,23 +184,7 @@ function handleDelete(record: SysJobVO | Record<string, any>) {
           <DictTag dict-type="sys_job_status" :value="record.status" :fallback-map="jobStatusFallbackMap" />
         </template>
         <template v-else-if="column.key === 'action'">
-          <a-space :size="4">
-            <a-button v-access="'103-06-03'" type="link" size="small" @click="openEdit(record)">
-              修改
-            </a-button>
-            <a-button v-access="'103-06-05'" type="link" size="small" @click="handleToggleStatus(record)">
-              {{ record.status === 1 ? '暂停' : '启用' }}
-            </a-button>
-            <a-button v-access="'103-06-05'" type="link" size="small" @click="handleRunOnce(record)">
-              执行一次
-            </a-button>
-            <a-button v-access="'103-06-06'" type="link" size="small" @click="openLogs(record)">
-              日志
-            </a-button>
-            <a-button v-access="'103-06-04'" type="link" size="small" danger @click="handleDelete(record)">
-              删除
-            </a-button>
-          </a-space>
+          <TableActions :items="buildRowActions(record)" :max-visible="4" />
         </template>
       </template>
     </SuperTableCard>

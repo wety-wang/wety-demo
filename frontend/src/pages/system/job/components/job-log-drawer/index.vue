@@ -55,7 +55,7 @@ defineExpose({ open })
 </script>
 
 <template>
-  <a-drawer
+  <CrudDrawer
     v-model:open="visible"
     :title="currentJob ? `执行日志 - ${currentJob.jobName}` : '执行日志'"
     :width="760"
@@ -78,5 +78,5 @@ defineExpose({ open })
         </template>
       </template>
     </a-table>
-  </a-drawer>
+  </CrudDrawer>
 </template>

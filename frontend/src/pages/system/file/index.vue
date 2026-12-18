@@ -1,37 +1,27 @@
 <script lang="ts" setup>
-import type { TableColumnType, UploadProps } from 'ant-design-vue'
+import type { TableColumnType } from 'ant-design-vue'
 import type { GeneralResourceVO } from '~@/api/system/file'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
-import { UploadOutlined } from '@ant-design/icons-vue'
-import { message, Modal } from 'ant-design-vue'
+import type { TableActionItem } from '~@/components/table-actions/index.vue'
+import { message } from 'ant-design-vue'
 import {
   deleteFileResource,
   downloadFileResource,
   listFilePageable,
   uploadResourceFile,
 } from '~@/api/system/file'
+import CopyableText from '~@/components/copyable-text/index.vue'
+import FileUploadButton from '~@/components/file-upload-button/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
+import TableActions from '~@/components/table-actions/index.vue'
+import { formatFileSize } from '~@/utils/tools'
 
 const superRef = ref<InstanceType<typeof SuperTableCard> | null>(null)
-const uploading = ref(false)
 
 const storageTypeOptions = [
   { label: 'LOCAL', value: 'LOCAL' },
   { label: 'S3', value: 'S3' },
 ]
-
-function formatFileSize(bytes?: number) {
-  if (!bytes || bytes <= 0)
-    return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB']
-  let idx = 0
-  let size = bytes
-  while (size >= 1024 && idx < units.length - 1) {
-    size /= 1024
-    idx++
-  }
-  return `${size.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`
-}
 
 const columns: TableColumnType<GeneralResourceVO>[] = [
   {
@@ -102,44 +92,38 @@ const formSchema: FormItemSchema[] = [
   { name: 'extension', label: '扩展名', type: 'input', placeholder: '如 png / pdf' },
 ]
 
-const customRequest: UploadProps['customRequest'] = async (options) => {
-  const file = options.file as File
-  uploading.value = true
-  try {
-    await uploadResourceFile(file)
-    message.success(`上传成功：${file.name}`)
-    superRef.value?.initQuery()
-    options.onSuccess?.({}, file as any)
-  }
-  catch (err: any) {
-    options.onError?.(err)
-  }
-  finally {
-    uploading.value = false
-  }
-}
-
 async function handleDownload(record: GeneralResourceVO | Record<string, any>) {
   const item = record as GeneralResourceVO
   await downloadFileResource(item.code, item.original || item.name)
 }
 
-function handleDelete(record: GeneralResourceVO | Record<string, any>) {
+function buildRowActions(record: GeneralResourceVO | Record<string, any>): TableActionItem[] {
   const item = record as GeneralResourceVO
-  Modal.confirm({
-    title: '确认删除该文件？',
-    content: `确定删除文件【${item.original || item.name}】？删除后将无法继续下载。`,
-    async onOk() {
-      await deleteFileResource({ code: item.code })
-      message.success('删除成功')
-      superRef.value?.initQuery()
+  return [
+    {
+      label: '下载',
+      onClick: () => handleDownload(item),
     },
-  })
+    {
+      label: '删除',
+      access: '103-04-02',
+      danger: true,
+      confirm: {
+        title: '确认删除该文件？',
+        content: `确定删除文件【${item.original || item.name}】？删除后将无法继续下载。`,
+      },
+      onClick: async () => {
+        await deleteFileResource({ code: item.code })
+        message.success('删除成功')
+        superRef.value?.initQuery()
+      },
+    },
+  ]
 }
 </script>
 
 <template>
-  <page-container>
+  <page-container full-height>
     <SuperTableCard
       ref="superRef"
       title="文件管理"
@@ -153,35 +137,20 @@ function handleDelete(record: GeneralResourceVO | Record<string, any>) {
       }"
     >
       <template #table-extra>
-        <a-upload :custom-request="customRequest" :show-upload-list="false">
-          <a-button type="primary" :loading="uploading">
-            <UploadOutlined />
-            上传文件
-          </a-button>
-        </a-upload>
+        <FileUploadButton :upload-api="uploadResourceFile" @success="() => superRef?.initQuery()" />
       </template>
 
       <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'storageType'">
+        <template v-if="column.key === 'code'">
+          <CopyableText :text="record.code" />
+        </template>
+        <template v-else-if="column.key === 'storageType'">
           <a-tag :color="record.storageType === 'S3' ? 'purple' : 'blue'">
             {{ record.storageType || 'LOCAL' }}
           </a-tag>
         </template>
         <template v-else-if="column.key === 'action'">
-          <a-space :size="4">
-            <a-button type="link" size="small" @click="handleDownload(record)">
-              下载
-            </a-button>
-            <a-button
-              v-access="'103-04-02'"
-              type="link"
-              size="small"
-              danger
-              @click="handleDelete(record)"
-            >
-              删除
-            </a-button>
-          </a-space>
+          <TableActions :items="buildRowActions(record)" />
         </template>
       </template>
     </SuperTableCard>

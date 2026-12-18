@@ -3,6 +3,7 @@ import type { FormInstance } from 'ant-design-vue'
 import type { OrgUserInfoVO } from '~@/api/org/user'
 import { message } from 'ant-design-vue'
 import { resetUserPassword } from '~@/api/org/user'
+import CrudModal from '~@/components/crud-modal/index.vue'
 
 const visible = ref(false)
 const confirmLoading = ref(false)
@@ -66,11 +67,11 @@ defineExpose({ open })
 </script>
 
 <template>
-  <a-modal
+  <CrudModal
     v-model:open="visible"
     :title="`重置密码 - ${targetUser?.userName || ''}`"
     :confirm-loading="confirmLoading"
-    width="460px"
+    :width="460"
     @ok="handleOk"
     @cancel="handleCancel"
   >
@@ -100,5 +101,5 @@ defineExpose({ open })
         <a-input-password v-model:value="formData.confirmPassword" :maxlength="50" placeholder="请再次输入新密码" />
       </a-form-item>
     </a-form>
-  </a-modal>
+  </CrudModal>
 </template>

@@ -74,9 +74,9 @@ export interface TableQueryOptions<D = any> {
    */
   queryOnMounted: boolean
   /**
-   *  分页配置
+   *  分页配置（传 false 表示不分页，适用于树表或全量列表）
    */
-  pagination: TablePaginationProps
+  pagination: TablePaginationProps | false
   /**
    * 是否展开
    */
@@ -107,12 +107,13 @@ export interface TableQueryOptions<D = any> {
 /**
  * 表格查询方法
  */
-export function useTableQuery(_options: Partial<TableQueryOptions>) {
+export function useTableQuery(_options: Partial<Omit<TableQueryOptions, 'pagination'>> & { pagination?: Partial<TablePaginationProps> | false }) {
   // 防止 undefined 的 pagination 覆盖默认值
   const { pagination: optPagination, ...restOptions } = _options || {}
 
-  // 默认分页配置，随后与传入分页进行浅合并
+  // 默认分页配置，随后与传入分页进行浅合并；显式传 false 时关闭分页
   const defaultPagination: TablePaginationProps = {
+    current: 1,
     pageNumber: 1,
     pageSize: 10,
     pageSizeOptions: ['10', '20', '50', '100'],
@@ -123,8 +124,9 @@ export function useTableQuery(_options: Partial<TableQueryOptions>) {
     showQuickJumper: true,
     showTotal: total => `共有 ${total} 条数据`,
   }
-  // 合并分页：避免 undefined 覆盖默认值
-  const mergedPagination = assign({}, defaultPagination, optPagination || {})
+  const mergedPagination: TablePaginationProps | false = optPagination === false
+    ? false
+    : assign({}, defaultPagination, optPagination || {})
 
   // 从 restOptions 中解构可覆盖的配置，确保 queryApi 等必填项有默认实现
   const {
@@ -140,6 +142,12 @@ export function useTableQuery(_options: Partial<TableQueryOptions>) {
     columns: optColumns,
     columnDisabledKeys: optColumnDisabledKeys,
   } = restOptions as Partial<TableQueryOptions>
+
+  // 非分页模式下仍保留最近一次排序状态
+  const sortState = reactive({
+    column: mergedPagination === false ? '' : (mergedPagination.column || ''),
+    order: mergedPagination === false ? '' : (mergedPagination.order || ''),
+  })
 
   // 构建最终状态对象，避免 assign 将 undefined 覆盖默认值
   const state = reactive<TableQueryOptions>({
@@ -158,9 +166,13 @@ export function useTableQuery(_options: Partial<TableQueryOptions>) {
     expandChange() {
       state.expand = !state.expand
     },
-    // 查询前/后回调（默认空实现与直传）
+    // 查询前/后回调（默认兼容分页对象与纯数组返回）
     beforeQuery: optBeforeQuery ?? (() => {}),
-    afterQuery: optAfterQuery ?? ((data: any) => data),
+    afterQuery: optAfterQuery ?? ((data: any) => {
+      if (Array.isArray(data))
+        return { content: data, pageable: { totalRow: data.length } }
+      return data
+    }),
     // 列定义与禁用列 key
     columns: optColumns ?? [],
     columnDisabledKeys: optColumnDisabledKeys ?? ['action'],
@@ -175,10 +187,16 @@ export function useTableQuery(_options: Partial<TableQueryOptions>) {
     },
   })
   // 设置分页变更回调（放在 state 创建之后使用闭包中的 state）
-  state.pagination.onChange = (pageNumber, pageSize) => {
-    state.pagination.pageSize = pageSize
-    state.pagination.pageNumber = pageNumber
-    query().then(() => {})
+  if (state.pagination !== false) {
+    state.pagination.current = state.pagination.pageNumber ?? state.pagination.current ?? 1
+    state.pagination.onChange = (pageNumber, pageSize) => {
+      if (state.pagination === false)
+        return
+      state.pagination.pageSize = pageSize
+      state.pagination.pageNumber = pageNumber
+      state.pagination.current = pageNumber
+      query().then(() => {})
+    }
   }
 
   // 查询方法
@@ -189,17 +207,25 @@ export function useTableQuery(_options: Partial<TableQueryOptions>) {
 
     try {
       await state.beforeQuery()
-      const data = await state.queryApi({
-        pageNumber: state.pagination.pageNumber,
-        pageSize: state.pagination.pageSize,
-        column: state.pagination.column,
-        order: state.pagination.order,
+      const requestParams: Record<string, any> = {
         ...state.queryParams,
-      })
+      }
+      if (state.pagination !== false) {
+        requestParams.pageNumber = state.pagination.pageNumber
+        requestParams.pageSize = state.pagination.pageSize
+        requestParams.column = state.pagination.column
+        requestParams.order = state.pagination.order
+      }
+      else if (sortState.column && sortState.order) {
+        requestParams.column = sortState.column
+        requestParams.order = sortState.order
+      }
+      const data = await state.queryApi(requestParams)
       if (data) {
         const _data = await state.afterQuery(data)
         state.dataSource = _data.content ?? []
-        state.pagination.total = _data.pageable?.totalRow ?? 0
+        if (state.pagination !== false)
+          state.pagination.total = _data.pageable?.totalRow ?? 0
       }
     }
     catch (e) {
@@ -212,14 +238,20 @@ export function useTableQuery(_options: Partial<TableQueryOptions>) {
 
   // 重置方法
   function resetQuery() {
-    state.pagination.pageNumber = 1
+    if (state.pagination !== false) {
+      state.pagination.pageNumber = 1
+      state.pagination.current = 1
+    }
     state.queryParams = {}
     query().then(() => {})
   }
 
   // 初始化查询
   function initQuery() {
-    state.pagination.pageNumber = 1
+    if (state.pagination !== false) {
+      state.pagination.pageNumber = 1
+      state.pagination.current = 1
+    }
     query().then(() => {})
   }
 
@@ -240,5 +272,6 @@ export function useTableQuery(_options: Partial<TableQueryOptions>) {
     initQuery,
     refresh,
     state,
+    sortState,
   }
 }

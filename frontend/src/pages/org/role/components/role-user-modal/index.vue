@@ -125,7 +125,7 @@ defineExpose({ open })
 </script>
 
 <template>
-  <a-modal v-model:open="visible" title="角色成员" width="900px" :confirm-loading="loading" :footer="null" @cancel="close">
+  <CrudModal v-model:open="visible" title="角色成员" :width="900" :confirm-loading="loading" hide-footer @cancel="close">
     <div style="margin-bottom: 12px; display: flex; gap: 8px; align-items: center;">
       <a-input v-model:value="query.userName" allow-clear placeholder="按用户名称筛选" style="width: 240px;" />
       <a-button type="primary" @click="fetchList">
@@ -157,7 +157,7 @@ defineExpose({ open })
       </a-table-column>
     </a-table>
 
-    <a-modal v-model:open="addVisible" title="选择用户" width="900px" :confirm-loading="addLoading" @ok="handleAddOk" @cancel="() => addVisible = false">
+    <CrudModal v-model:open="addVisible" title="选择用户" :width="900" :confirm-loading="addLoading" @ok="handleAddOk" @cancel="() => addVisible = false">
       <div style="margin-bottom: 12px; display: flex; gap: 8px; align-items: center;">
         <a-input v-model:value="addQuery.name" allow-clear placeholder="按用户名称筛选" style="width: 240px;" />
         <a-button type="primary" @click="() => { addPageNumber = 1 }">
@@ -178,6 +178,6 @@ defineExpose({ open })
       >
         <a-table-column key="name" title="用户名称" data-index="name" />
       </a-table>
-    </a-modal>
-  </a-modal>
+    </CrudModal>
+  </CrudModal>
 </template>

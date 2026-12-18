@@ -74,7 +74,7 @@ defineExpose({ open })
 </script>
 
 <template>
-  <a-modal
+  <CrudModal
     v-model:open="visible"
     :title="isUpdate ? '修改通知公告' : '新增通知公告'"
     :confirm-loading="confirmLoading"
@@ -102,5 +102,5 @@ defineExpose({ open })
         <a-switch v-model:checked="formData.publishNow" checked-children="发布并推送" un-checked-children="存为草稿" />
       </a-form-item>
     </a-form>
-  </a-modal>
+  </CrudModal>
 </template>

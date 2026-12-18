@@ -6,27 +6,14 @@ import { Tag } from 'ant-design-vue'
 import dayjs from 'dayjs'
 import { h } from 'vue'
 import { exportLoginLogs, listLoginLogPageable } from '~@/api/audit-log/login'
+import ExportButton from '~@/components/export-button/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
 
-const { hasAccess } = useAccess()
 const lastQueryParams = ref<Record<string, any>>({})
-const exporting = ref(false)
 
 async function queryLoginLogs(params: Record<string, any>) {
   lastQueryParams.value = { ...params }
   return listLoginLogPageable(params as any)
-}
-
-async function handleExport() {
-  if (exporting.value)
-    return
-  exporting.value = true
-  try {
-    await exportLoginLogs(lastQueryParams.value)
-  }
-  finally {
-    exporting.value = false
-  }
 }
 
 // 结果枚举映射
@@ -90,7 +77,7 @@ const formSchema: FormItemSchema[] = [
 </script>
 
 <template>
-  <page-container>
+  <page-container full-height>
     <SuperTableCard
       title="登录日志"
       :columns="columns"
@@ -102,9 +89,7 @@ const formSchema: FormItemSchema[] = [
       }"
     >
       <template #table-extra>
-        <a-button v-if="hasAccess('102-01-02')" :loading="exporting" @click="handleExport">
-          导出
-        </a-button>
+        <ExportButton access="102-01-02" :export-api="exportLoginLogs" :params="() => lastQueryParams" />
       </template>
     </SuperTableCard>
   </page-container>

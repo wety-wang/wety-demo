@@ -8,6 +8,7 @@ import { queryDeptTree } from '~@/api/org/dept'
 import { listAllPosition } from '~@/api/org/position'
 import { listAllRole } from '~@/api/org/role'
 import { addUser, queryUser, updateUser } from '~@/api/org/user'
+import CrudModal from '~@/components/crud-modal/index.vue'
 
 const emit = defineEmits<(e: 'ok') => void>()
 
@@ -173,11 +174,11 @@ defineExpose({ open })
 </script>
 
 <template>
-  <a-modal
+  <CrudModal
     v-model:open="visible"
     :title="title"
     :confirm-loading="confirmLoading"
-    width="600px"
+    :width="600"
     @ok="handleOk"
     @cancel="handleCancel"
   >
@@ -288,5 +289,5 @@ defineExpose({ open })
         </a-radio-group>
       </a-form-item>
     </a-form>
-  </a-modal>
+  </CrudModal>
 </template>

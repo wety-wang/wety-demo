@@ -182,11 +182,11 @@ defineExpose({ open })
 </script>
 
 <template>
-  <a-modal
+  <CrudModal
     v-model:open="visible"
     :title="title"
     :confirm-loading="confirmLoading"
-    width="560px"
+    :width="560"
     @ok="handleOk"
     @cancel="handleCancel"
   >
@@ -258,5 +258,5 @@ defineExpose({ open })
         </a-radio-group>
       </a-form-item>
     </a-form>
-  </a-modal>
+  </CrudModal>
 </template>

@@ -1,54 +1,106 @@
 <script setup lang="ts">
-// 可复用的表格卡片组件，内置刷新、列设置等工具栏
-// 通过组合式 useTableQuery 统一管理查询、分页、列显隐
+/**
+ * 通用表格卡片组件（ProTableCard）
+ *
+ * 内置刷新、密度切换、列设置（显隐/按住拖拽排序/左右固定/列宽手动调节与持久化）
+ * 以及一屏自适应纵向滚动（autoScrollY），通过 useTableQuery 统一管理查询、分页与远程排序。
+ */
 import type { TableColumnType, TableProps } from 'ant-design-vue'
 import type { TableRowSelection } from 'ant-design-vue/es/table/interface'
-import type { AfterQueryResult } from '~@/composables/table-query'
-import { ReloadOutlined, SettingOutlined } from '@ant-design/icons-vue'
+import type { AfterQueryResult, TablePaginationProps } from '~@/composables/table-query'
+import {
+  ColumnHeightOutlined,
+  HolderOutlined,
+  ReloadOutlined,
+  SettingOutlined,
+} from '@ant-design/icons-vue'
 import { useTableQuery } from '~@/composables/table-query'
 
+type TableSizeType = 'large' | 'middle' | 'small'
+type ColumnFixedOverride = 'left' | 'right' | 'none'
+
+interface TablePersistState {
+  widths?: Record<string, number>
+  visibleKeys?: Array<string | number>
+  orderKeys?: Array<string | number>
+  fixedMap?: Record<string, ColumnFixedOverride>
+  density?: TableSizeType
+}
+
 interface Props<D = any> {
-  // 卡片标题
+  /** 卡片标题 */
   title?: string
-  // 原始列定义（用于列显隐与过滤）
+  /** 原始列定义（用于列显隐、排序、固定与宽度调整） */
   columns: TableColumnType<D>[]
-  // 查询接口：入参包含分页、排序与外部查询参数
+  /** 查询接口：入参包含分页、排序与外部查询参数 */
   queryApi: (params?: any) => Promise<any>
-  // 查询后适配统一结构：content 与 pageable.totalRow
+  /** 查询后适配统一结构：content 与 pageable.totalRow */
   afterQuery?: (data: any) => AfterQueryResult<D> | Promise<AfterQueryResult<D>>
-  // 列设置中需要禁用勾选的列 dataIndex（可多个，如操作列等）
+  /** 列设置中需要禁用勾选的列 dataIndex/key（可多个，如操作列等） */
   columnDisabledKeys?: string[] | number[] | symbol[]
-  // 外部查询参数（通常由查询表单维护）
+  /** 外部查询参数（通常由查询表单维护） */
   queryParams?: Record<string, any>
-  // 分页自定义（覆盖默认值）
-  pagination?: any
-  // 是否在挂载时自动查询
+  /** 是否开启分页（默认 true；关闭分页如树表请传 false） */
+  showPagination?: boolean
+  /** 分页自定义（覆盖默认值，注意不要传 boolean，关闭分页请使用 showPagination=false） */
+  pagination?: Partial<TablePaginationProps>
+  /** 是否在挂载时自动查询 */
   queryOnMounted?: boolean
-  // 工具栏可选项：默认全部显示
+  /** 工具栏可选项：默认全部显示 */
   showRefresh?: boolean
+  showDensity?: boolean
   showColumnSetting?: boolean
-  // 透传给 a-table 的额外参数（如 scroll、bordered、rowClassName、class 等）
-  // 为避免覆盖内部绑定，建议不要在此传入 columns/dataSource/loading/pagination/size
+  /** 默认表格密度 */
+  defaultSize?: TableSizeType
+  /** 是否默认开启所有数值宽度列的手动拖拽调宽 */
+  columnResizable?: boolean
+  /** 手动调宽最小/最大像素限制 */
+  minColumnWidth?: number
+  maxColumnWidth?: number
+  /** 是否开启列配置 localStorage 持久化（默认 true） */
+  enableCache?: boolean
+  /** 列配置持久化存储键；不传时按路由+标题自动生成 */
+  cacheKey?: string
+  /** 是否自动计算表格纵向滚动高度（一屏固定容器 + 表格内部滚动） */
+  autoScrollY?: boolean
+  /** 自动纵向滚动最小保底高度 */
+  minScrollY?: number
+  /** 是否自动前置序号列（未自定义序号列时使用） */
+  showIndexColumn?: boolean
+  /** 单元格空值占位符（传空字符串 '' 关闭默认兜底） */
+  emptyCellText?: string
+  /** 透传给 a-table 的额外参数（如 scroll、bordered、rowClassName、class 等） */
   tableProps?: Omit<Partial<TableProps>, 'columns' | 'dataSource' | 'loading' | 'pagination' | 'size'> & { class?: any }
-  // 表格装饰：条纹背景（为表格添加额外 class）与斑马纹（奇偶行不同样式）
+  /** 表格装饰：条纹背景与斑马纹 */
   striped?: boolean
   zebra?: boolean
-  // 可自定义条纹/斑马的类名（默认 'ant-table-striped' 与 'table-striped'）
   stripedClass?: string
   zebraRowClassName?: string
-  // 是否开启行选择（开启后会展示选择列并透传 selection-change 事件）
+  /** 是否开启行选择 */
   enableRowSelection?: boolean
-  // 行选择额外配置（如 type: 'radio'、getCheckboxProps 等），不建议传 selectedRowKeys/selectedRows
+  /** 行选择额外配置 */
   rowSelectionProps?: Partial<TableRowSelection>
 }
 
 const props = withDefaults(defineProps<Props<any>>(), {
   title: '',
   queryParams: () => ({}),
+  showPagination: true,
+  pagination: undefined,
   queryOnMounted: true,
   showRefresh: true,
+  showDensity: true,
   showColumnSetting: true,
-  // 默认禁用“操作”列（dataIndex 或 key 为 'action'）
+  defaultSize: 'large',
+  columnResizable: true,
+  minColumnWidth: 60,
+  maxColumnWidth: 800,
+  enableCache: true,
+  cacheKey: undefined,
+  autoScrollY: true,
+  minScrollY: 240,
+  showIndexColumn: false,
+  emptyCellText: '-',
   columnDisabledKeys: () => ['action'],
   tableProps: () => ({}),
   striped: true,
@@ -59,20 +111,60 @@ const props = withDefaults(defineProps<Props<any>>(), {
   rowSelectionProps: () => ({}),
 })
 
-// 组件事件：选择变化透传给父组件
-// 使用 kebab-case 事件名，模板中为 @selection-change
 const emit = defineEmits<{
   /**
    * 表格选择变化事件
-   * @param selectedRowKeys 选中行主键集合
-   * @param selectedRows 选中行数据集合
    */
-  (e: 'selection-change', selectedRowKeys: any[], selectedRows: any[]): void
+  (e: 'selectionChange', selectedRowKeys: any[], selectedRows: any[]): void
 }>()
 
-// 使用通用表格查询与交互组合式
+const route = useRoute()
+
+// 持久化存储 Key（仅当 enableCache 为 true 时启用）
+const resolvedCacheKey = computed(() => {
+  if (!props.enableCache)
+    return ''
+  return props.cacheKey || `wety:pro-table:${route.path}:${props.title || 'default'}`
+})
+
+function readPersistState(): TablePersistState {
+  if (!resolvedCacheKey.value || typeof window === 'undefined')
+    return {}
+  try {
+    const raw = window.localStorage.getItem(resolvedCacheKey.value)
+    return raw ? (JSON.parse(raw) as TablePersistState) : {}
+  }
+  catch {
+    return {}
+  }
+}
+
+function writePersistState(stateToSave: TablePersistState) {
+  if (!resolvedCacheKey.value || typeof window === 'undefined')
+    return
+  try {
+    window.localStorage.setItem(resolvedCacheKey.value, JSON.stringify(stateToSave))
+  }
+  catch {
+    // 忽略浏览器隐私模式或容量满导致的存储异常
+  }
+}
+
+function clearPersistState() {
+  if (!resolvedCacheKey.value || typeof window === 'undefined')
+    return
+  try {
+    window.localStorage.removeItem(resolvedCacheKey.value)
+  }
+  catch {
+    // 忽略存储清理异常
+  }
+}
+
+// 通用表格查询组合式（仅当 showPagination 为 false 时关闭分页）
 const {
   state,
+  sortState,
   initQuery,
   resetQuery,
   refresh,
@@ -81,49 +173,409 @@ const {
   queryApi: props.queryApi,
   afterQuery: props.afterQuery,
   columnDisabledKeys: props.columnDisabledKeys,
-  pagination: props.pagination,
+  pagination: props.showPagination ? props.pagination : false,
   queryOnMounted: props.queryOnMounted,
 })
 
-// 合并行选择配置：在原有 onChange 基础上追加事件透传
-// 注意：避免深拷贝，保留原对象引用，仅覆盖 onChange 回调
+// 合并行选择配置
 const rowSelectionWithEmit = computed(() => {
   const base = state.rowSelections
   const extra = props.rowSelectionProps || {}
   return {
-    // 透传原始选择配置与额外配置（如单选/禁用某些行）
     ...base,
     ...extra,
-    // 当选择变化时，先同步 state，再透传事件给父组件
     onChange(selectedRowKeys: any[], selectedRows: any[]) {
-      // 调用原始 onChange 保持内部状态一致
       base?.onChange?.(selectedRowKeys, selectedRows)
-      // 透传给父组件
-      emit('selection-change', selectedRowKeys, selectedRows)
+      emit('selectionChange', selectedRowKeys, selectedRows)
     },
   }
 })
 
-// 合并 tableProps 与条纹/斑马配置，避免外部覆盖内部绑定
+// =============================
+// 表格密度 & 列设置（显隐/拖拽排序/固定/列宽调整）
+// =============================
+const initialPersisted = readPersistState()
+const dropdownVisible = ref(false)
+const tableSize = ref<TableSizeType>(initialPersisted.density ?? props.defaultSize)
+
+// 原始列集合（可选注入内置序号列）
+const normalizedSourceColumns = computed<TableColumnType<any>[]>(() => {
+  const baseCols = props.columns ?? []
+  if (!props.showIndexColumn)
+    return baseCols
+  const hasIndex = baseCols.some(c => (c as any)?.dataIndex === 'index' || (c as any)?.key === '__index')
+  if (hasIndex)
+    return baseCols
+  const indexCol: TableColumnType<any> = {
+    title: '序号',
+    dataIndex: '__index',
+    key: '__index',
+    width: 65,
+    align: 'center',
+    fixed: 'left',
+    resizable: false,
+    customRender: ({ index }) => h('span', null, { default: () => index + 1 }),
+  }
+  return [indexCol, ...baseCols]
+})
+
+function resolveColumnKey(item: TableColumnType<any>, index: number): string | number {
+  const key = (item as any)?.dataIndex ?? (item as any)?.key
+  return key ?? `__col_${index}`
+}
+
+const disabledSet = computed(() => {
+  return new Set(props.columnDisabledKeys?.filter(v => v !== undefined && v !== null) || [])
+})
+
+function isColumnDisabled(item: TableColumnType<any>): boolean {
+  const di = (item as any)?.dataIndex
+  const k = (item as any)?.key
+  return disabledSet.value.has(di) || disabledSet.value.has(k) || k === '__index'
+}
+
+const allColumnKeys = computed(() =>
+  normalizedSourceColumns.value.map((item, idx) => resolveColumnKey(item, idx)),
+)
+
+const disabledKeyList = computed<(string | number)[]>(() => {
+  const list: Array<string | number> = []
+  normalizedSourceColumns.value.forEach((item, idx) => {
+    if (isColumnDisabled(item))
+      list.push(resolveColumnKey(item, idx))
+  })
+  return list
+})
+
+function reconcileOrderKeys(sourceKeys: Array<string | number>, saved?: Array<string | number>) {
+  if (!saved?.length)
+    return [...sourceKeys]
+  const sourceSet = new Set(sourceKeys)
+  const validSaved = saved.filter(k => sourceSet.has(k))
+  const savedSet = new Set(validSaved)
+  const remaining = sourceKeys.filter(k => !savedSet.has(k))
+  return [...validSaved, ...remaining]
+}
+
+function reconcileVisibleKeys(sourceKeys: Array<string | number>, saved?: Array<string | number>) {
+  if (!saved)
+    return [...sourceKeys]
+  const sourceSet = new Set(sourceKeys)
+  const validSaved = saved.filter(k => sourceSet.has(k))
+  return Array.from(new Set([...validSaved, ...disabledKeyList.value]))
+}
+
+// 列状态：顺序、显隐、宽度覆盖、固定位置覆盖
+const columnOrderKeys = ref<Array<string | number>>(reconcileOrderKeys(allColumnKeys.value, initialPersisted.orderKeys))
+const columnWidthMap = ref<Record<string, number>>({ ...(initialPersisted.widths || {}) })
+const columnFixedMap = ref<Record<string, ColumnFixedOverride>>({ ...(initialPersisted.fixedMap || {}) })
+
+const initialVisible = reconcileVisibleKeys(allColumnKeys.value, initialPersisted.visibleKeys)
+const columnSelectState = reactive({
+  indeterminate: initialVisible.length > 0 && initialVisible.length < allColumnKeys.value.length,
+  checkAll: initialVisible.length === allColumnKeys.value.length,
+  checkList: initialVisible,
+})
+
+const persistColumnsStateDebounced = useDebounceFn(() => {
+  writePersistState({
+    widths: columnWidthMap.value,
+    visibleKeys: columnSelectState.checkList,
+    orderKeys: columnOrderKeys.value,
+    fixedMap: columnFixedMap.value,
+    density: tableSize.value,
+  })
+}, 200)
+
+// 当外部 columns 变更时，平滑融合新增列并保留已持久化状态
+watch(
+  allColumnKeys,
+  (nextKeys) => {
+    const saved = readPersistState()
+    columnOrderKeys.value = reconcileOrderKeys(nextKeys, columnOrderKeys.value.length ? columnOrderKeys.value : saved.orderKeys)
+    const enforcedVisible = reconcileVisibleKeys(nextKeys, columnSelectState.checkList.length ? columnSelectState.checkList : saved.visibleKeys)
+    columnSelectState.checkList = enforcedVisible
+    columnSelectState.indeterminate = enforcedVisible.length > 0 && enforcedVisible.length < nextKeys.length
+    columnSelectState.checkAll = enforcedVisible.length === nextKeys.length
+  },
+)
+
+// 按当前排序构建列设置列表（用于展示控制项）
+const orderedColumnEntries = computed(() => {
+  const colMap = new Map<string | number, TableColumnType<any>>()
+  normalizedSourceColumns.value.forEach((col, idx) => {
+    colMap.set(resolveColumnKey(col, idx), col)
+  })
+  return columnOrderKeys.value
+    .map((key) => {
+      const col = colMap.get(key)
+      return col ? { key, col } : null
+    })
+    .filter((entry): entry is { key: string | number, col: TableColumnType<any> } => entry !== null)
+})
+
+function resolveEffectiveFixed(key: string | number, col: TableColumnType<any>): 'left' | 'right' | undefined {
+  const strKey = String(key)
+  if (Object.prototype.hasOwnProperty.call(columnFixedMap.value, strKey)) {
+    const override = columnFixedMap.value[strKey]
+    return override === 'none' ? undefined : override
+  }
+  if (col.fixed === true || col.fixed === 'left')
+    return 'left'
+  if (col.fixed === 'right')
+    return 'right'
+  return undefined
+}
+
+// 最终渲染给 a-table 的可见列：按 左固定 -> 常规 -> 右固定 归组，保证 AntDV stickyOffsets 正确生效
+const filterColumns = computed<TableColumnType<any>[]>(() => {
+  const visibleSet = new Set(columnSelectState.checkList)
+  const built = orderedColumnEntries.value
+    .filter(({ key }) => visibleSet.has(key))
+    .map(({ key, col }) => {
+      const strKey = String(key)
+      const overriddenWidth = columnWidthMap.value[strKey]
+      const rawWidth: unknown = overriddenWidth ?? col.width
+      const numericWidth = typeof rawWidth === 'number'
+        ? rawWidth
+        : (typeof rawWidth === 'string' && /^\d+$/.test(rawWidth.trim()) ? Number(rawWidth) : undefined)
+      const fixedVal = resolveEffectiveFixed(key, col)
+      // 固定列必须具备数值宽度以便 AntDV 计算 sticky 偏移
+      const finalWidth = numericWidth ?? (fixedVal ? 120 : col.width)
+      const canResize = props.columnResizable && col.resizable !== false && typeof finalWidth === 'number'
+      const hasCustomRender = typeof col.customRender === 'function'
+      const shouldFillEmpty = !hasCustomRender
+        && !!props.emptyCellText
+        && (col as any).dataIndex !== undefined
+        && (col as any).dataIndex !== 'index'
+        && (col as any).dataIndex !== '__index'
+
+      return {
+        ...col,
+        width: finalWidth,
+        resizable: canResize ? true : col.resizable,
+        fixed: fixedVal,
+        customRender: shouldFillEmpty
+          ? ({ text }: { text: any }) => (text === undefined || text === null || text === '' ? props.emptyCellText : text)
+          : col.customRender,
+        __colKey: strKey,
+      } as TableColumnType<any>
+    })
+
+  const leftCols = built.filter(c => c.fixed === 'left')
+  const middleCols = built.filter(c => !c.fixed)
+  const rightCols = built.filter(c => c.fixed === 'right')
+  return [...leftCols, ...middleCols, ...rightCols]
+})
+
+function syncCheckSummary(list: Array<string | number>) {
+  const total = allColumnKeys.value.length
+  const len = list.length
+  columnSelectState.indeterminate = !!len && len < total
+  columnSelectState.checkAll = len === total
+}
+
+function handleCheckAllChange(e: any) {
+  const checked = !!e?.target?.checked
+  const baseList = checked ? allColumnKeys.value : []
+  const nextList = Array.from(new Set([...baseList, ...disabledKeyList.value]))
+  columnSelectState.checkList = nextList
+  syncCheckSummary(nextList)
+  persistColumnsStateDebounced()
+}
+
+function handleCheckChange(value: any) {
+  const enforced = Array.from(new Set([...(value as Array<string | number>), ...disabledKeyList.value]))
+  columnSelectState.checkList = enforced
+  syncCheckSummary(enforced)
+  persistColumnsStateDebounced()
+}
+
+function toggleSingleColumn(key: string | number, checked: boolean) {
+  const current = new Set(columnSelectState.checkList)
+  if (checked)
+    current.add(key)
+  else
+    current.delete(key)
+  handleCheckChange(Array.from(current))
+}
+
+/**
+ * 切换列固定方向，并同步将列排序归组到左侧/中间/右侧区域
+ */
+function toggleFixedColumn(key: string | number, col: TableColumnType<any>, target: 'left' | 'right') {
+  const strKey = String(key)
+  const currentFixed = resolveEffectiveFixed(key, col)
+  const nextFixed: ColumnFixedOverride = currentFixed === target ? 'none' : target
+  columnFixedMap.value = { ...columnFixedMap.value, [strKey]: nextFixed }
+
+  // 将列顺序列按当前固定状态重新归组，确保列表顺序与表头位置一致
+  const colMap = new Map<string | number, TableColumnType<any>>()
+  normalizedSourceColumns.value.forEach((c, idx) => {
+    colMap.set(resolveColumnKey(c, idx), c)
+  })
+  const leftKeys: Array<string | number> = []
+  const middleKeys: Array<string | number> = []
+  const rightKeys: Array<string | number> = []
+  for (const k of columnOrderKeys.value) {
+    const c = colMap.get(k)
+    if (!c)
+      continue
+    const fixed = k === key ? (nextFixed === 'none' ? undefined : nextFixed) : resolveEffectiveFixed(k, c)
+    if (fixed === 'left')
+      leftKeys.push(k)
+    else if (fixed === 'right')
+      rightKeys.push(k)
+    else
+      middleKeys.push(k)
+  }
+  columnOrderKeys.value = [...leftKeys, ...middleKeys, ...rightKeys]
+  persistColumnsStateDebounced()
+}
+
+// =============================
+// 列设置：按住上下拖拽排序
+// =============================
+const draggingIndex = ref<number | null>(null)
+const dragOverIndex = ref<number | null>(null)
+
+function handleDragStart(index: number, e: DragEvent) {
+  draggingIndex.value = index
+  dragOverIndex.value = index
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', String(index))
+  }
+}
+
+function handleDragEnter(index: number) {
+  if (draggingIndex.value === null || draggingIndex.value === index)
+    return
+  dragOverIndex.value = index
+  const nextOrder = [...columnOrderKeys.value]
+  const [moved] = nextOrder.splice(draggingIndex.value, 1)
+  nextOrder.splice(index, 0, moved)
+  columnOrderKeys.value = nextOrder
+  draggingIndex.value = index
+}
+
+function handleDragOver(e: DragEvent) {
+  if (e.dataTransfer)
+    e.dataTransfer.dropEffect = 'move'
+}
+
+function handleDragEnd() {
+  if (draggingIndex.value !== null)
+    persistColumnsStateDebounced()
+  draggingIndex.value = null
+  dragOverIndex.value = null
+}
+
+function handleDensityChange({ key }: { key: string | number }) {
+  tableSize.value = key as TableSizeType
+  persistColumnsStateDebounced()
+  nextTick(measureTableParts)
+}
+
+function handleResetChange() {
+  columnOrderKeys.value = [...allColumnKeys.value]
+  columnWidthMap.value = {}
+  columnFixedMap.value = {}
+  tableSize.value = props.defaultSize
+  columnSelectState.checkList = [...allColumnKeys.value]
+  syncCheckSummary(columnSelectState.checkList)
+  clearPersistState()
+  nextTick(measureTableParts)
+}
+
+// 表格列宽度拖拽调整：夹紧边界并持久化
+function handleResizeColumn(w: number, col: TableColumnType<any>) {
+  const clamped = Math.round(Math.min(props.maxColumnWidth, Math.max(props.minColumnWidth, w)))
+  const colKey = String((col as any).__colKey ?? (col as any).dataIndex ?? (col as any).key ?? '')
+  col.width = clamped
+  if (colKey) {
+    columnWidthMap.value = { ...columnWidthMap.value, [colKey]: clamped }
+    persistColumnsStateDebounced()
+  }
+}
+
+// =============================
+// 一屏自适应纵向滚动计算（autoScrollY）
+// =============================
+const tableContainerRef = ref<HTMLElement | null>(null)
+const { top: containerTop, update: updateContainerBounding } = useElementBounding(tableContainerRef)
+const { height: windowHeight } = useWindowSize()
+const theadHeight = ref(47)
+const paginationHeight = ref(56)
+const footerHeight = ref(0)
+
+function measureTableParts() {
+  const root = tableContainerRef.value
+  if (!root)
+    return
+  const theadEl = root.querySelector('.ant-table-thead') as HTMLElement | null
+  if (theadEl?.offsetHeight)
+    theadHeight.value = theadEl.offsetHeight
+
+  const pagEl = root.querySelector('.ant-table-pagination') as HTMLElement | null
+  if (pagEl)
+    paginationHeight.value = pagEl.offsetHeight + 16
+  else
+    paginationHeight.value = (state.pagination !== false && state.dataSource.length > 0) ? 56 : 0
+
+  const footerEl = document.querySelector('.ant-layout-footer') as HTMLElement | null
+  footerHeight.value = footerEl ? footerEl.offsetHeight : 0
+}
+
+const computedScrollY = computed<number | undefined>(() => {
+  if (!props.autoScrollY)
+    return undefined
+  // 48px = 卡片 body 下内边距(24px) + 外层布局底边距(24px)
+  const available = Math.floor(
+    windowHeight.value - containerTop.value - theadHeight.value - paginationHeight.value - footerHeight.value - 48,
+  )
+  return Math.max(props.minScrollY, available)
+})
+
+watch(
+  [() => state.dataSource.length, () => state.loading, windowHeight, containerTop],
+  () => {
+    if (!props.autoScrollY)
+      return
+    nextTick(measureTableParts)
+  },
+)
+
+onMounted(() => {
+  if (props.autoScrollY)
+    nextTick(measureTableParts)
+})
+
+onActivated(() => {
+  if (props.autoScrollY) {
+    nextTick(() => {
+      updateContainerBounding()
+      measureTableParts()
+    })
+  }
+})
+
+// 合并 tableProps 与条纹/斑马/滚动配置
 const tablePropsMerged = computed(() => {
   const base = props.tableProps || {}
   const classes: string[] = []
-  // 兼容外部传入 class（可能是字符串或数组），统一处理为字符串
   if (typeof (base as any).class === 'string')
     classes.push((base as any).class)
   else if (Array.isArray((base as any).class))
     classes.push(...(base as any).class)
-  // 条纹：追加默认条纹类名（可自定义）
   if (props.striped)
     classes.push(props.stripedClass || 'ant-table-striped')
   const mergedClass = classes.filter(Boolean).join(' ').trim() || undefined
 
-  // 斑马：与外部 rowClassName 函数合并，保留外部行为
   const userRowClassName = (base as any).rowClassName
   const zebraClass = props.zebraRowClassName || 'table-striped'
   const enableZebra = !!props.zebra
   const composedRowClassName = (record: any, index: number) => {
-    // 外部 rowClassName 支持：字符串或函数
     const userClass = typeof userRowClassName === 'function'
       ? userRowClassName(record, index)
       : (typeof userRowClassName === 'string' ? userRowClassName : '')
@@ -131,209 +583,181 @@ const tablePropsMerged = computed(() => {
     return [userClass, zebra].filter(Boolean).join(' ').trim()
   }
 
+  const baseScroll = (base as any).scroll
+  const mergedScroll = (props.autoScrollY && baseScroll?.y === undefined)
+    ? {
+        x: 'max-content',
+        ...(baseScroll || {}),
+        y: computedScrollY.value,
+      }
+    : (baseScroll ?? { x: 'max-content' })
+
   return {
     ...base,
+    scroll: mergedScroll,
     class: mergedClass,
     rowClassName: (userRowClassName || enableZebra) ? composedRowClassName : userRowClassName,
   }
 })
 
-// =============================
-// 工具栏交互逻辑
-// =============================
-// 列设置：控制列显隐
-// 原始列集合（由 props.columns 提供），使用 shallowRef 避免不必要的深层响应
-const dropdownVisible = ref(false)
-const columns = shallowRef<TableColumnType<any>[]>(props.columns ?? [])
-// 勾选选项生成：支持禁用多个列
-const disabledSet = computed(() => {
-  return new Set(props.columnDisabledKeys?.filter(v => v !== undefined && v !== null) || [])
-})
-// 列键解析：优先 dataIndex，其次 key，最后使用稳定的索引兜底
-function resolveColumnKey(item: TableColumnType<any>, index: number): string | number {
-  const key = (item as any)?.dataIndex ?? (item as any)?.key
-  // 兜底：防止 undefined 导致 AntDV 内部对 value.toString() 报错
-  return key ?? `__col_${index}`
-}
-const columnOptions = computed(() => columns.value.map((item, idx) => ({
-  label: item.title as any,
-  value: resolveColumnKey(item, idx),
-  // 禁用判断同时支持 dataIndex 与 key 两种键
-  disabled: disabledSet.value.has((item as any)?.dataIndex) || disabledSet.value.has((item as any)?.key),
-})))
-// 当前所有列的 dataIndex 列表（作为默认全选）
-const getCheckList = computed(() => columns.value.map((item, idx) => resolveColumnKey(item, idx)))
-// 禁用列在当前列集合中的有效列表（仅包含存在于 columns 的禁用项）
-const disabledList = computed<(string | number)[]>(() => {
-  const list: Array<string | number> = []
-  columns.value.forEach((item, idx) => {
-    const di = (item as any)?.dataIndex
-    const k = (item as any)?.key
-    if (disabledSet.value.has(di) || disabledSet.value.has(k)) {
-      list.push(resolveColumnKey(item, idx))
-    }
-  })
-  return list
-})
-// 选择状态：半选、全选、具体选中项
-const columnSelectState = reactive({
-  indeterminate: false,
-  checkAll: true,
-  checkList: getCheckList.value,
-})
-// 根据选择项过滤需要显示的列
-function filterAction(values: (string | number)[]) {
-  // 提前返回减少嵌套
-  if (!values?.length)
-    return []
-  return columns.value.filter((item, idx) => values.includes(resolveColumnKey(item, idx)))
-}
-// 初始化可见列集合（默认全选）
-const filterColumns = ref<TableColumnType<any>[]>(filterAction(getCheckList.value))
-
-// 全选/反选事件：维护选择状态与列显隐
-function handleCheckAllChange(e: any) {
-  const checked = !!e?.target?.checked
-  // 关键：全选/反选时始终保留禁用列选中状态
-  const baseList = checked ? getCheckList.value : []
-  const nextList = Array.from(new Set([...(baseList as any[]), ...disabledList.value]))
-  Object.assign(columnSelectState, {
-    checkList: nextList,
-    indeterminate: !checked && !!nextList.length,
-  })
-  filterColumns.value = filterAction(nextList)
-}
-// 监听选择项变化：保持半选与全选状态，并实时同步可见列
-watch(
-  () => columnSelectState.checkList,
-  (val) => {
-    const total = getCheckList.value.length
-    const len = val.length
-    columnSelectState.indeterminate = !!len && len < total
-    columnSelectState.checkAll = len === total
-    filterColumns.value = filterAction(val as any[])
-  },
-)
-// 重置列选择：恢复默认全选
-function handleResetChange() {
-  columnSelectState.checkList = getCheckList.value
-  filterColumns.value = filterAction(getCheckList.value)
-}
-// 勾选事件：直接同步到可见列集合
-function handleCheckChange(value: any) {
-  // 关键：勾选变化时也强制包含禁用列，避免被意外移除
-  const enforced = Array.from(new Set([...(value as any[]), ...disabledList.value]))
-  columnSelectState.checkList = enforced
-  filterColumns.value = filterAction(enforced)
-}
-
-// 监听外部列定义变化：保持列选项与可见列同步
-watch(
-  () => props.columns,
-  (newCols) => {
-    columns.value = newCols ?? []
-    // 重新构建选择列表与可见列，避免数据泥团不同步
-    const nextList = columns.value.map((item, idx) => resolveColumnKey(item, idx))
-    columnSelectState.checkList = nextList
-    columnSelectState.indeterminate = false
-    columnSelectState.checkAll = true
-    filterColumns.value = filterAction(nextList)
-  },
-  { deep: true },
-)
-
 // 同步外部查询参数到组合式内部
 watch(
   () => props.queryParams,
   (val) => {
-    // 将外部查询条件透传给组合式，参与查询入参
     state.queryParams = val || {}
   },
   { deep: true, immediate: true },
 )
 
-// 暴露查询方法，便于父组件控制查询与重置
 defineExpose({ initQuery, resetQuery, refresh, state })
 
-// =============================
-// Table 排序变更：更新分页的 column 与 order 并重新查询
-// =============================
+// Table 排序变更
 function handleTableChange(_pagination: any, _filters: any, sorter: any, extra: any) {
-  // 仅在排序动作时处理，避免与分页 onChange 重复触发查询
   if (extra?.action !== 'sort')
     return
-  // 兼容多列排序与单列排序
   const s = Array.isArray(sorter) ? sorter[0] : sorter
-  // AntDV：order 为 'ascend' | 'descend' | undefined
   const orderMap: Record<string, string> = { ascend: 'asc', descend: 'desc' }
   const nextOrder = orderMap[s?.order as string] ?? ''
   const nextColumn = (s?.field ?? s?.columnKey) ?? ''
-  // 当清空排序时，置空后端排序参数（让后端不排序或走默认）
-  state.pagination.order = nextOrder
-  state.pagination.column = nextOrder ? nextColumn : ''
-  // 排序通常从第一页开始
+  if (state.pagination !== false) {
+    state.pagination.order = nextOrder
+    state.pagination.column = nextOrder ? nextColumn : ''
+  }
+  else {
+    sortState.order = nextOrder
+    sortState.column = nextOrder ? nextColumn : ''
+  }
   initQuery()
-}
-// 表格列宽度调整：同步更新 columns 定义
-function handleResizeColumn(w: number, col: TableColumnType<any>) {
-  col.width = w
 }
 </script>
 
 <template>
-  <!-- 表格卡片：包含刷新、密度、列设置；支持插入额外操作 -->
   <a-card :title="props.title">
     <template #extra>
       <a-space size="middle">
         <!-- 插槽：允许追加自定义操作按钮到工具栏 -->
         <slot name="extra" />
-        <!-- 刷新按钮：触发重新查询，保留当前条件与分页 -->
+        <!-- 刷新按钮 -->
         <a-tooltip v-if="props.showRefresh" title="刷新">
-          <ReloadOutlined @click="refresh" />
+          <ReloadOutlined class="cursor-pointer hover:text-[var(--pro-ant-color-primary,#1677ff)]" @click="refresh" />
         </a-tooltip>
-        <!-- 列设置：支持列显隐与重置，将选中项映射到最终 columns -->
-        <a-tooltip v-if="props.showColumnSetting" title="列设置">
-          <a-dropdown v-model:open="dropdownVisible" trigger="click">
-            <SettingOutlined />
+        <!-- 表格密度切换 -->
+        <a-tooltip v-if="props.showDensity" title="密度">
+          <a-dropdown trigger="click">
+            <ColumnHeightOutlined class="cursor-pointer hover:text-[var(--pro-ant-color-primary,#1677ff)]" />
             <template #overlay>
-              <a-card>
+              <a-menu :selected-keys="[tableSize]" @click="handleDensityChange">
+                <a-menu-item key="large">
+                  宽松
+                </a-menu-item>
+                <a-menu-item key="middle">
+                  默认
+                </a-menu-item>
+                <a-menu-item key="small">
+                  紧凑
+                </a-menu-item>
+              </a-menu>
+            </template>
+          </a-dropdown>
+        </a-tooltip>
+        <!-- 列设置：支持列显隐、按住上下拖拽排序、左右固定切换与一键重置 -->
+        <a-tooltip v-if="props.showColumnSetting" title="列设置">
+          <a-dropdown v-model:open="dropdownVisible" trigger="click" placement="bottomRight">
+            <SettingOutlined class="cursor-pointer hover:text-[var(--pro-ant-color-primary,#1677ff)]" />
+            <template #overlay>
+              <a-card size="small" class="w-280px shadow-md" :body-style="{ padding: '8px 12px', maxHeight: '360px', overflowY: 'auto' }">
                 <template #title>
-                  <!-- 全选与半选状态控制 -->
-                  <a-checkbox v-model:checked="columnSelectState.checkAll" :indeterminate="columnSelectState.indeterminate" @change="handleCheckAllChange">
-                    列选择
+                  <a-checkbox
+                    v-model:checked="columnSelectState.checkAll"
+                    :indeterminate="columnSelectState.indeterminate"
+                    @change="handleCheckAllChange"
+                  >
+                    列设置
                   </a-checkbox>
                 </template>
                 <template #extra>
-                  <!-- 重置列选择（恢复默认全选） -->
-                  <a-button type="link" @click="handleResetChange">
+                  <a-button type="link" size="small" @click="handleResetChange">
                     重置
                   </a-button>
                 </template>
-                <!-- 勾选列显隐：同步 checkList 到 filterColumns -->
-                <a-checkbox-group v-model:value="columnSelectState.checkList" :options="columnOptions" style="display: flex; flex-direction: column;" @change="handleCheckChange" />
+                <div class="flex flex-col gap-4px">
+                  <div
+                    v-for="(entry, idx) in orderedColumnEntries"
+                    :key="entry.key"
+                    draggable="true"
+                    class="flex items-center justify-between gap-6px rounded px-6px py-3px cursor-grab active:cursor-grabbing select-none transition-colors hover:bg-[var(--hover-color)]"
+                    :class="[
+                      draggingIndex === idx ? 'opacity-50 bg-[var(--hover-color)]' : '',
+                      dragOverIndex === idx && draggingIndex !== null && draggingIndex !== idx ? 'ring-1 ring-[var(--pro-ant-color-primary,#1677ff)]' : '',
+                    ]"
+                    @dragstart="handleDragStart(idx, $event)"
+                    @dragenter.prevent="handleDragEnter(idx)"
+                    @dragover.prevent="handleDragOver"
+                    @drop.prevent="handleDragEnd"
+                    @dragend="handleDragEnd"
+                  >
+                    <div class="flex items-center gap-6px flex-1 min-w-0">
+                      <HolderOutlined class="text-12px opacity-45 flex-shrink-0" />
+                      <a-checkbox
+                        class="flex-1 min-w-0 truncate"
+                        :checked="columnSelectState.checkList.includes(entry.key)"
+                        :disabled="isColumnDisabled(entry.col)"
+                        @click.stop
+                        @change="(e: any) => toggleSingleColumn(entry.key, !!e?.target?.checked)"
+                      >
+                        <span class="truncate">{{ entry.col.title }}</span>
+                      </a-checkbox>
+                    </div>
+                    <div class="flex items-center gap-2px flex-shrink-0 text-12px" @click.stop>
+                      <a-tooltip title="固定到左侧">
+                        <a-button
+                          type="text"
+                          size="small"
+                          class="!px-4px !h-22px text-11px"
+                          :class="resolveEffectiveFixed(entry.key, entry.col) === 'left' ? '!text-[var(--pro-ant-color-primary,#1677ff)] font-600' : 'opacity-55'"
+                          @click.stop="toggleFixedColumn(entry.key, entry.col, 'left')"
+                        >
+                          左
+                        </a-button>
+                      </a-tooltip>
+                      <a-tooltip title="固定到右侧">
+                        <a-button
+                          type="text"
+                          size="small"
+                          class="!px-4px !h-22px text-11px"
+                          :class="resolveEffectiveFixed(entry.key, entry.col) === 'right' ? '!text-[var(--pro-ant-color-primary,#1677ff)] font-600' : 'opacity-55'"
+                          @click.stop="toggleFixedColumn(entry.key, entry.col, 'right')"
+                        >
+                          右
+                        </a-button>
+                      </a-tooltip>
+                    </div>
+                  </div>
+                </div>
               </a-card>
             </template>
           </a-dropdown>
         </a-tooltip>
       </a-space>
     </template>
-    <!-- 表格渲染：绑定统一的 loading、columns、dataSource 与 pagination；支持额外 tableProps 透传 -->
-    <!-- 注意：将 v-bind="props.tableProps" 放在前面，后续绑定覆盖重复项，避免外部覆盖核心绑定 -->
-    <a-table
-      v-bind="tablePropsMerged"
-      :loading="state.loading"
-      :columns="filterColumns"
-      :data-source="state.dataSource"
-      :pagination="state.pagination"
-      :row-selection="props.enableRowSelection ? rowSelectionWithEmit : undefined"
-      @change="handleTableChange"
-      @resize-column="handleResizeColumn"
-    >
-      <!-- 透传表格单元格插槽：允许父组件自定义单元格内容（如操作列） -->
-      <template #bodyCell="{ column, record, index }">
-        <slot name="bodyCell" :column="column" :record="record" :index="index" />
-      </template>
-    </a-table>
+
+    <div ref="tableContainerRef">
+      <a-table
+        v-bind="tablePropsMerged"
+        :size="tableSize"
+        :loading="state.loading"
+        :columns="filterColumns"
+        :data-source="state.dataSource"
+        :pagination="state.pagination"
+        :row-selection="props.enableRowSelection ? rowSelectionWithEmit : undefined"
+        @change="handleTableChange"
+        @resize-column="handleResizeColumn"
+      >
+        <template #bodyCell="{ column, record, index }">
+          <slot name="bodyCell" :column="column" :record="record" :index="index" />
+        </template>
+      </a-table>
+    </div>
   </a-card>
 </template>
 

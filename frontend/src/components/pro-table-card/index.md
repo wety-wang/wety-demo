@@ -10,9 +10,9 @@ ProTableCard 是一个可复用的“通用表格卡片”组件，统一封装�
 ## 快速开始（最小用法）
 ```vue
 <script setup lang="ts">
-import ProTableCard from '~@/components/pro-table-card/index.vue'
 import type { TableColumnType } from 'ant-design-vue'
 import { listLoginLogPageable } from '~@/api/audit-log/login'
+import ProTableCard from '~@/components/pro-table-card/index.vue'
 
 const columns: TableColumnType<any>[] = [
   { title: '登录名', dataIndex: 'accountLoginName', sorter: true }, // 开启远程排序
@@ -43,10 +43,22 @@ const queryParams = reactive({})
 - `afterQuery?: (data: any) => { content?: any[]; pageable?: { totalRow?: number } }` 查询后适配，建议返回 `{ content, pageable.totalRow }`。
 - `columnDisabledKeys?: (string|number|symbol)[]` 在“列设置”中禁用的列 dataIndex（例如操作列）。
 - `queryParams?: Record<string, any>` 外部查询参数对象（通常来自查询表单）。
+- `showPagination?: boolean` 是否开启分页，默认 `true`（关闭分页如树表请传 `false`）。
 - `pagination?: any` 分页覆盖（可设置默认排序：`{ column: 'operationTime', order: 'desc' }`）。
 - `queryOnMounted?: boolean` 挂载后自动查询，默认 `true`。
 - `showRefresh?: boolean` 是否显示刷新按钮，默认 `true`。
+- `showDensity?: boolean` 是否显示密度切换按钮（宽松/默认/紧凑），默认 `true`。
 - `showColumnSetting?: boolean` 是否显示列设置，默认 `true`。
+- `defaultSize?: 'large' | 'middle' | 'small'` 默认表格密度，默认 `'large'`。
+- `columnResizable?: boolean` 是否为带数字 `width` 的列自动开启拖拽调宽，默认 `true`（单列可设 `resizable: false` 禁用）。
+- `minColumnWidth?: number` 拖拽调宽最小宽度，默认 `60`。
+- `maxColumnWidth?: number` 拖拽调宽最大宽度，默认 `800`。
+- `enableCache?: boolean` 是否开启列配置 `localStorage` 持久化，默认 `true`。
+- `cacheKey?: string` 列配置自定义持久化键；不传时按路由+标题自动生成。
+- `autoScrollY?: boolean` 是否自动计算 `scroll.y` 实现一屏固定表格内部纵向滚动，默认 `true`。
+- `minScrollY?: number` 自动纵向滚动最小保底高度，默认 `240`。
+- `showIndexColumn?: boolean` 是否自动前置序号列，默认 `false`。
+- `emptyCellText?: string` 单元格空值占位符，默认 `'-'`，传空字符串 `''` 关闭。
 - `tableProps?: Partial<TableProps>` 透传到 `a-table` 的额外属性：
   - 推荐：`scroll`, `bordered`, `rowClassName`, `class`
   - 避免传入：`columns`/`dataSource`/`loading`/`pagination`/`size`（由内部绑定）
@@ -72,7 +84,13 @@ const columns = [
 
 ## 工具栏功能
 - 刷新：点击刷新按钮调用 `refresh()`，保留当前分页与条件。
-- 列设置：勾选列显隐，禁用列始终保持选中；支持“重置”恢复全选。
+- 密度：支持切换宽松（`large`）、默认（`middle`）、紧凑（`small`）。
+- 列设置：支持列显隐、按住上下拖拽调整顺序、左右固定切换（自动归组到左侧/右侧并生效 `sticky` 固定）与一键重置（同时清除 `localStorage` 缓存）。
+- 列宽拖拽：带数值 `width` 的列默认支持拖动表头边界调整宽度，经 `minColumnWidth`/`maxColumnWidth` 夹紧后自动写入 `localStorage` 持久化；若不需要缓存可传 `:enable-cache="false"`，若某列禁止拖拽可设 `resizable: false`。
+
+## 一屏自适应滚动（autoScrollY）
+- 默认启用 `autoScrollY: true`，组件会动态测量表格容器距离视口顶部的偏移、表头与分页栏高度，自动计算 `scroll.y`（保底 `minScrollY: 240`），实现“页面不滚动、表格内部滚动”。
+- 若页面本身不需要锁定一屏，可传入 `:auto-scroll-y="false"`，或在 `tableProps.scroll.y` 中显式指定固定高度。
 
 ## 插槽
 - `#extra` 工具栏右侧扩展区域，追加按钮或说明。
@@ -116,7 +134,9 @@ tableRef.value?.initQuery()
 
 条纹样式示例：
 ```css
-.ant-table-striped .table-striped td { background-color: #fafafa; }
+.ant-table-striped .table-striped td {
+  background-color: #fafafa;
+}
 ```
 
 ## 注意事项
@@ -189,9 +209,9 @@ function exportByParams() {
 ### 3) bodyCell：自定义“操作列”与复杂渲染
 ```vue
 <script setup lang="ts">
-import ProTableCard from '~@/components/pro-table-card/index.vue'
-import { listUserPageable } from '~@/api/org/user'
 import type { TableColumnType } from 'ant-design-vue'
+import { listUserPageable } from '~@/api/org/user'
+import ProTableCard from '~@/components/pro-table-card/index.vue'
 
 // 列定义：为操作列设置唯一 key，便于插槽内识别
 const columns: TableColumnType<any>[] = [
@@ -210,9 +230,13 @@ function onDelete(row: any) { /* 删除后刷新 */ }
       <!-- 操作列：提供编辑/删除按钮 -->
       <template v-if="column.key === 'action'">
         <a-space>
-          <a-button type="link" @click="onEdit(record)">编辑</a-button>
+          <a-button type="link" @click="onEdit(record)">
+            编辑
+          </a-button>
           <a-popconfirm title="确认删除？" @confirm="onDelete(record)">
-            <a-button type="link" danger>删除</a-button>
+            <a-button type="link" danger>
+              删除
+            </a-button>
           </a-popconfirm>
         </a-space>
       </template>
@@ -242,7 +266,8 @@ function onDelete(row: any) { /* 删除后刷新 */ }
   :columns="columns"
   :query-api="listLoginLogPageable"
   :table-props="{ rowKey: 'id' }"
-  :enable-row-selection="true"  <!-- 开启选择与事件透传 -->
+  :enable-row-selection="true"  <!-- 开启选择与事件透传 --
+>
   @selection-change="onSelectionChange"
 />
 ```
@@ -252,8 +277,8 @@ function onDelete(row: any) { /* 删除后刷新 */ }
 ### 最小示例：监听选择变化
 ```vue
 <script setup lang="ts">
-import ProTableCard from '~@/components/pro-table-card/index.vue'
 import { listLoginLogPageable } from '~@/api/audit-log/login'
+import ProTableCard from '~@/components/pro-table-card/index.vue'
 
 const columns = [
   { title: '登录名', dataIndex: 'accountLoginName' },
@@ -267,14 +292,14 @@ function onSelectionChange(selectedRowKeys: any[], selectedRows: any[]) {
 </script>
 
 <template>
+  <!-- 需设置主键字段，确保选择正确 -->
   <ProTableCard
     :columns="columns"
     :query-api="listLoginLogPageable"
-    :table-props="{ rowKey: 'id' }"  <!-- 需设置主键字段，确保选择正确 -->
+    :table-props="{ rowKey: 'id' }"
     :enable-row-selection="true"
     @selection-change="onSelectionChange"
   />
-
 </template>
 ```
 
@@ -301,7 +326,9 @@ function exportSelected() {
 <template>
   <ProTableCard :columns="columns" :query-api="listLoginLogPageable" :table-props="{ rowKey: 'id' }" @selection-change="onSelectionChange">
     <template #extra>
-      <a-button @click="exportSelected">导出选中</a-button>
+      <a-button @click="exportSelected">
+        导出选中
+      </a-button>
     </template>
   </ProTableCard>
 </template>

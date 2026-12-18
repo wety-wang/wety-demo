@@ -171,11 +171,9 @@ defineExpose({ open })
 </script>
 
 <template>
-  <a-drawer
+  <CrudDrawer
     v-model:open="visible"
-    width="860px"
-    :header-style="{ padding: '14px 20px' }"
-    destroy-on-close
+    :width="860"
   >
     <template #title>
       <div class="truncate pr-2" :title="`字典项管理 - ${currentDictType?.dictName || ''}（${currentDictType?.dictType || ''}）`">
@@ -265,5 +263,5 @@ defineExpose({ open })
     </a-table>
 
     <DictItemEditModal ref="itemEditModalRef" @ok="fetchList" />
-  </a-drawer>
+  </CrudDrawer>
 </template>

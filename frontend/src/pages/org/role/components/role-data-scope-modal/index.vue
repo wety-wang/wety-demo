@@ -4,6 +4,7 @@ import type { RoleInfoVO } from '~@/api/org/role'
 import { message } from 'ant-design-vue'
 import { queryDeptTree } from '~@/api/org/dept'
 import { DATA_SCOPE_OPTIONS, queryRoleDataScope, updateRoleDataScope } from '~@/api/org/role'
+import { collectTreeKeys, mapTree } from '~@/utils/tree'
 
 const emit = defineEmits<(e: 'ok') => void>()
 const { hasAccess } = useAccess()
@@ -25,20 +26,13 @@ const checkAllFlag = ref(false)
 const linkParentChild = ref(false)
 
 function collectAllKeys(nodes: DeptTreeVO[]): string[] {
-  const keys: string[] = []
-  for (const node of nodes || []) {
-    keys.push(node.code)
-    if (node.children?.length)
-      keys.push(...collectAllKeys(node.children))
-  }
-  return keys
+  return collectTreeKeys(nodes, node => node.code).map(String)
 }
 
 function toAntTreeData(nodes: DeptTreeVO[]): any[] {
-  return (nodes || []).map(node => ({
+  return mapTree(nodes, node => ({
     key: node.code,
     title: node.name,
-    children: node.children?.length ? toAntTreeData(node.children) : undefined,
   }))
 }
 
@@ -132,12 +126,12 @@ defineExpose({ open })
 </script>
 
 <template>
-  <a-modal
+  <CrudModal
     v-model:open="visible"
     title="分配数据权限"
     :confirm-loading="confirmLoading"
-    :footer="hasAccess('101-04-11') ? undefined : null"
-    width="560px"
+    :hide-footer="!hasAccess('101-04-11')"
+    :width="560"
     @ok="handleOk"
     @cancel="close"
   >
@@ -184,5 +178,5 @@ defineExpose({ open })
         </a-form-item>
       </a-form>
     </a-spin>
-  </a-modal>
+  </CrudModal>
 </template>

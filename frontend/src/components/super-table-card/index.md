@@ -10,9 +10,12 @@ SuperTableCard 是一种“页面快速搭建”的组合组件，内部封装�
 ## 快速开始（最小用法）
 ```vue
 <script setup lang="ts">
-import SuperTableCard from '~@/components/super-table-card/index.vue'
 import type { TableColumnType } from 'ant-design-vue'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
+// 3) 查询接口（返回结构建议适配为 content + pageable.totalRow）
+import { listLoginLogPageable } from '~@/api/audit-log/login'
+
+import SuperTableCard from '~@/components/super-table-card/index.vue'
 
 // 1) 列定义（可设置 sorter 开启远程排序）
 const columns: TableColumnType<any>[] = [
@@ -24,12 +27,10 @@ const columns: TableColumnType<any>[] = [
 const formSchema: FormItemSchema[] = [
   { name: 'accountLoginName', label: '登录名', type: 'input', required: true },
   { name: 'result', label: '结果', type: 'select', advanced: true, options: [
-    { label: '成功', value: 'success' }, { label: '失败', value: 'faild' }
+    { label: '成功', value: 'success' },
+    { label: '失败', value: 'faild' }
   ] },
 ]
-
-// 3) 查询接口（返回结构建议适配为 content + pageable.totalRow）
-import { listLoginLogPageable } from '~@/api/audit-log/login'
 </script>
 
 <template>
@@ -53,8 +54,19 @@ import { listLoginLogPageable } from '~@/api/audit-log/login'
 - `formSchema: FormItemSchema[]` 查询表单字段定义，见 QueryFormCard 文档。
 - `queryParams?: Record<string, any>` 初始查询参数，将与 schema 初始化的本地对象合并。
 - `showRefresh?: boolean` 是否显示刷新按钮，默认 `true`。
+- `showDensity?: boolean` 是否显示密度切换按钮，默认 `true`。
 - `showColumnSetting?: boolean` 是否显示列设置，默认 `true`。
+- `defaultSize?: 'large' | 'middle' | 'small'` 默认表格密度，默认 `'large'`。
+- `columnResizable?: boolean` 是否自动开启数值列宽手动拖拽，默认 `true`。
+- `minColumnWidth?: number` / `maxColumnWidth?: number` 列宽拖拽上下限，默认 `60` / `800`。
+- `enableCache?: boolean` 是否开启列配置 `localStorage` 持久化，默认 `true`。
+- `cacheKey?: string` 列配置自定义持久化键。
+- `autoScrollY?: boolean` 是否默认开启一屏自适应纵向滚动，默认 `true`。
+- `minScrollY?: number` 自动纵向滚动最小保底高度，默认 `240`。
+- `showIndexColumn?: boolean` 是否自动前置序号列，默认 `false`。
+- `emptyCellText?: string` 单元格空值占位符，默认 `'-'`，传空字符串 `''` 关闭。
 - `columnDisabledKeys?: (string|number|symbol)[]` 在列设置中禁用的列 dataIndex。
+- `showPagination?: boolean` 是否开启分页，默认 `true`（无分页树表请传 `false`）。
 - `pagination?: any` 覆盖默认分页（可设置默认排序：`{ column: 'operationTime', order: 'desc' }`）。
 - `queryOnMounted?: boolean` 挂载时自动查询，默认 `true`。
 - `tableProps?: Partial<TableProps>` 透传给 `a-table` 的额外属性，推荐传入：
@@ -106,13 +118,17 @@ import { listLoginLogPageable } from '~@/api/audit-log/login'
 ```
 - 样式示例（条纹行）：
 ```css
-.ant-table-striped .table-striped td { background-color: #fafafa; }
+.ant-table-striped .table-striped td {
+  background-color: #fafafa;
+}
 ```
 
 ## 暴露方法
 - `initQuery()` 从第一页查询。
 - `resetQuery()` 调用内部 QueryFormCard 的重置，并从第一页查询。
+- `refresh()` 保持当前分页与条件重新查询。
 - `queryParams` 暴露当前查询对象引用（可用于外部读取或调试）。
+- `state` 暴露内部表格状态引用（`loading`、`dataSource`、`pagination`、`rowSelections` 等）。
 
 ## 注意事项
 - 保持表单字段 `name` 与后端接口的参数名一致。
@@ -127,7 +143,7 @@ import { listLoginLogPageable } from '~@/api/audit-log/login'
 <script setup lang="ts">
 // 模拟远端选项加载（部门 -> 团队）
 const deptOptions = ref([{ label: '技术部', value: 1 }, { label: '产品部', value: 2 }])
-const teamOptions = ref<{ label: string; value: number }[]>([])
+const teamOptions = ref<{ label: string, value: number }[]>([])
 
 // 根据部门联动加载团队选项（中文注释解释数据流）
 async function fetchTeams(deptId?: number) {
@@ -215,9 +231,9 @@ function exportCurrent() {
 最小示例：在列表中自定义“操作列”与“状态”渲染（含中文注释）
 ```vue
 <script setup lang="ts">
-import SuperTableCard from '~@/components/super-table-card/index.vue'
-import { listUserPageable } from '~@/api/org/user'
 import type { TableColumnType } from 'ant-design-vue'
+import { listUserPageable } from '~@/api/org/user'
+import SuperTableCard from '~@/components/super-table-card/index.vue'
 
 // 列定义：为操作列设置唯一 key，便于插槽内识别
 const columns: TableColumnType<any>[] = [
@@ -241,9 +257,13 @@ function onDelete(row: any) {
       <!-- 操作列：提供编辑/删除按钮 -->
       <template v-if="column.key === 'action'">
         <a-space>
-          <a-button type="link" @click="onEdit(record)">编辑</a-button>
+          <a-button type="link" @click="onEdit(record)">
+            编辑
+          </a-button>
           <a-popconfirm title="确认删除？" @confirm="onDelete(record)">
-            <a-button type="link" danger>删除</a-button>
+            <a-button type="link" danger>
+              删除
+            </a-button>
           </a-popconfirm>
         </a-space>
       </template>
@@ -254,7 +274,7 @@ function onDelete(row: any) {
       <!-- 其它列：保持默认渲染（不输出任何内容即可使用 a-table 默认单元格渲染） -->
     </template>
   </SuperTableCard>
-}</template>
+</template>
 ```
 
 要点：
@@ -272,8 +292,8 @@ function onDelete(row: any) {
 ### 最小示例：页面监听选择变化
 ```vue
 <script setup lang="ts">
-import SuperTableCard from '~@/components/super-table-card/index.vue'
 import { listLoginLogPageable } from '~@/api/audit-log/login'
+import SuperTableCard from '~@/components/super-table-card/index.vue'
 
 const columns = [
   { title: '登录名', dataIndex: 'accountLoginName' },
@@ -287,11 +307,12 @@ function onSelectionChange(selectedRowKeys: any[], selectedRows: any[]) {
 </script>
 
 <template>
+  <!-- 设置主键字段 -->
   <SuperTableCard
     :columns="columns"
     :form-schema="formSchema"
     :query-api="listLoginLogPageable"
-    :table-props="{ rowKey: 'id' }"  <!-- 设置主键字段 -->
+    :table-props="{ rowKey: 'id' }"
     :enable-row-selection="true"
     @selection-change="onSelectionChange"
   />
@@ -329,7 +350,9 @@ function exportSelected() {
   >
     <template #table-extra>
       <!-- 将批量操作按钮追加到工具栏右侧 -->
-      <a-button @click="exportSelected">导出选中</a-button>
+      <a-button @click="exportSelected">
+        导出选中
+      </a-button>
     </template>
   </SuperTableCard>
 </template>
@@ -365,6 +388,29 @@ onMounted(() => {
     :enable-row-selection="true"
     :row-selection-props="{ type: 'radio' }"
   />
+</template>
+```
+
+### 5) 无分页树形表格模式（`showPagination: false`）
+适用于部门管理等树形数据展示场景：关闭分页参数注入，并通过 `afterQuery` 同步展开节点 key。
+```vue
+<template>
+  <page-container full-height>
+    <SuperTableCard
+      title="部门管理"
+      :columns="columns"
+      :form-schema="formSchema"
+      :query-api="queryDeptTreeList"
+      :after-query="handleAfterQuery"
+      :show-pagination="false"
+      :table-props="{
+        rowKey: 'code',
+        bordered: true,
+        expandedRowKeys,
+        onExpandedRowsChange: (keys) => { expandedRowKeys = keys.map(String) },
+      }"
+    />
+  </page-container>
 </template>
 ```
 

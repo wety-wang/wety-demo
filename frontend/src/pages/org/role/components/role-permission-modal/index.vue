@@ -62,12 +62,12 @@ defineExpose({ open })
 </script>
 
 <template>
-  <a-modal
+  <CrudModal
     v-model:open="visible"
     title="菜单功能权限"
     :confirm-loading="confirmLoading"
-    :footer="hasAccess('101-04-06') ? undefined : null"
-    width="720px"
+    :hide-footer="!hasAccess('101-04-06')"
+    :width="720"
     @ok="handleOk"
     @cancel="close"
   >
@@ -83,5 +83,5 @@ defineExpose({ open })
         <a-empty v-else description="暂无权限树数据" />
       </div>
     </a-spin>
-  </a-modal>
+  </CrudModal>
 </template>

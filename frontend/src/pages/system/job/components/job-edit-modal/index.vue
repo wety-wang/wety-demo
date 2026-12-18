@@ -119,7 +119,7 @@ defineExpose({ open })
 </script>
 
 <template>
-  <a-modal
+  <CrudModal
     v-model:open="visible"
     :title="isUpdate ? '修改定时任务' : '新增定时任务'"
     :confirm-loading="confirmLoading"
@@ -171,5 +171,5 @@ defineExpose({ open })
         <a-textarea v-model:value="formData.remark" :rows="2" :maxlength="500" />
       </a-form-item>
     </a-form>
-  </a-modal>
+  </CrudModal>
 </template>

@@ -2,10 +2,13 @@
 import type { TableColumnType } from 'ant-design-vue'
 import type { SysDictTypeVO } from '~@/api/system/dict'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
-import { message, Modal } from 'ant-design-vue'
+import type { TableActionItem } from '~@/components/table-actions/index.vue'
+import { message } from 'ant-design-vue'
 import { deleteDictType, listDictTypePageable } from '~@/api/system/dict'
+import CopyableText from '~@/components/copyable-text/index.vue'
 import DictTag from '~@/components/dict-tag/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
+import TableActions from '~@/components/table-actions/index.vue'
 import { useDict } from '~@/composables/dict'
 import DictItemDrawer from './components/dict-item-drawer/index.vue'
 import DictTypeEditModal from './components/dict-type-edit-modal/index.vue'
@@ -93,22 +96,39 @@ function openItems(record: SysDictTypeVO | Record<string, any>) {
   itemDrawerRef.value?.open(record as SysDictTypeVO)
 }
 
-function handleDelete(record: SysDictTypeVO | Record<string, any>) {
+function buildRowActions(record: SysDictTypeVO | Record<string, any>): TableActionItem[] {
   const dict = record as SysDictTypeVO
-  Modal.confirm({
-    title: '确认删除该字典类型？',
-    content: `确定删除字典【${dict.dictName}（${dict.dictType}）】？`,
-    async onOk() {
-      await deleteDictType({ code: dict.code })
-      message.success('删除成功')
-      superRef.value?.initQuery()
+  return [
+    {
+      label: '字典项管理',
+      access: '103-01-05',
+      onClick: () => openItems(dict),
     },
-  })
+    {
+      label: '修改',
+      access: '103-01-03',
+      onClick: () => openEdit(dict),
+    },
+    {
+      label: '删除',
+      access: '103-01-04',
+      danger: true,
+      confirm: {
+        title: '确认删除该字典类型？',
+        content: `确定删除字典【${dict.dictName}（${dict.dictType}）】？`,
+      },
+      onClick: async () => {
+        await deleteDictType({ code: dict.code })
+        message.success('删除成功')
+        superRef.value?.initQuery()
+      },
+    },
+  ]
 }
 </script>
 
 <template>
-  <page-container>
+  <page-container full-height>
     <SuperTableCard
       ref="superRef"
       title="数据字典"
@@ -129,9 +149,7 @@ function handleDelete(record: SysDictTypeVO | Record<string, any>) {
 
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'dictType'">
-          <a-typography-text copyable class="inline-flex items-center gap-1 whitespace-nowrap">
-            {{ record.dictType }}
-          </a-typography-text>
+          <CopyableText :text="record.dictType" />
         </template>
 
         <template v-else-if="column.key === 'status'">
@@ -139,17 +157,7 @@ function handleDelete(record: SysDictTypeVO | Record<string, any>) {
         </template>
 
         <template v-else-if="column.key === 'action'">
-          <a-space :size="4">
-            <a-button v-access="'103-01-05'" type="link" size="small" @click="openItems(record)">
-              字典项管理
-            </a-button>
-            <a-button v-access="'103-01-03'" type="link" size="small" @click="openEdit(record)">
-              修改
-            </a-button>
-            <a-button v-access="'103-01-04'" type="link" size="small" danger @click="handleDelete(record)">
-              删除
-            </a-button>
-          </a-space>
+          <TableActions :items="buildRowActions(record)" />
         </template>
       </template>
     </SuperTableCard>

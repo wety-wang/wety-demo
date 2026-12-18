@@ -2,17 +2,17 @@
 import type { TableColumnType } from 'ant-design-vue'
 import type { RoleInfoVO } from '~@/api/org/role'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
-import { message, Modal } from 'ant-design-vue'
+import type { TableActionItem } from '~@/components/table-actions/index.vue'
+import { message } from 'ant-design-vue'
 import { DATA_SCOPE_MAP, DATA_SCOPE_OPTIONS, deleteRole, listRolePageable } from '~@/api/org/role'
 import DictTag from '~@/components/dict-tag/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
+import TableActions from '~@/components/table-actions/index.vue'
 import { useDict } from '~@/composables/dict'
 import RoleDataScopeModal from './components/role-data-scope-modal/index.vue'
 import RoleEditModal from './components/role-edit-modal/index.vue'
 import RolePermissionModal from './components/role-permission-modal/index.vue'
 import RoleUserModal from './components/role-user-modal/index.vue'
-
-const { hasAccess } = useAccess()
 
 // 预加载数据权限字典供表格与标签复用
 useDict('sys_data_scope', DATA_SCOPE_OPTIONS.map(item => ({
@@ -74,19 +74,6 @@ function openEdit(record?: RoleInfoVO | Record<string, any>) {
   editModalRef.value?.open(record as RoleInfoVO | undefined)
 }
 
-function handleDelete(record: RoleInfoVO | Record<string, any>) {
-  const role = record as RoleInfoVO
-  Modal.confirm({
-    title: '确认删除',
-    content: `确定删除角色【${role.name}】？`,
-    async onOk() {
-      await deleteRole({ code: role.code })
-      message.success('删除成功')
-      superRef.value?.initQuery()
-    },
-  })
-}
-
 function openPermission(record: RoleInfoVO | Record<string, any>) {
   permissionModalRef.value?.open((record as RoleInfoVO).code)
 }
@@ -98,10 +85,50 @@ function openDataScope(record: RoleInfoVO | Record<string, any>) {
 function openUsers(record: RoleInfoVO | Record<string, any>) {
   userModalRef.value?.open((record as RoleInfoVO).code)
 }
+
+function buildRowActions(record: RoleInfoVO | Record<string, any>): TableActionItem[] {
+  const role = record as RoleInfoVO
+  return [
+    {
+      label: '菜单权限',
+      access: '101-04-05',
+      onClick: () => openPermission(role),
+    },
+    {
+      label: '数据权限',
+      access: '101-04-10',
+      onClick: () => openDataScope(role),
+    },
+    {
+      label: '角色用户',
+      access: '101-04-07',
+      onClick: () => openUsers(role),
+    },
+    {
+      label: '修改',
+      access: '101-04-03',
+      onClick: () => openEdit(role),
+    },
+    {
+      label: '删除',
+      access: '101-04-04',
+      danger: true,
+      confirm: {
+        title: '确认删除',
+        content: `确定删除角色【${role.name}】？`,
+      },
+      onClick: async () => {
+        await deleteRole({ code: role.code })
+        message.success('删除成功')
+        superRef.value?.initQuery()
+      },
+    },
+  ]
+}
 </script>
 
 <template>
-  <page-container>
+  <page-container full-height>
     <SuperTableCard
       ref="superRef"
       title="角色管理"
@@ -126,23 +153,7 @@ function openUsers(record: RoleInfoVO | Record<string, any>) {
         </template>
 
         <template v-else-if="column.key === 'action'">
-          <a-space :size="4">
-            <a-button v-if="hasAccess('101-04-05')" type="link" size="small" @click="openPermission(record)">
-              菜单权限
-            </a-button>
-            <a-button v-if="hasAccess('101-04-10')" type="link" size="small" @click="openDataScope(record)">
-              数据权限
-            </a-button>
-            <a-button v-if="hasAccess('101-04-07')" type="link" size="small" @click="openUsers(record)">
-              角色用户
-            </a-button>
-            <a-button v-if="hasAccess('101-04-03')" type="link" size="small" @click="openEdit(record)">
-              修改
-            </a-button>
-            <a-button v-if="hasAccess('101-04-04')" type="link" size="small" danger @click="handleDelete(record)">
-              删除
-            </a-button>
-          </a-space>
+          <TableActions :items="buildRowActions(record)" :max-visible="4" />
         </template>
       </template>
     </SuperTableCard>

@@ -2,14 +2,15 @@
 import type { TableColumnType } from 'ant-design-vue'
 import type { PositionInfoVO } from '~@/api/org/position'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
-import { message, Modal } from 'ant-design-vue'
+import type { TableActionItem } from '~@/components/table-actions/index.vue'
+import { message } from 'ant-design-vue'
 import { deletePosition, listPositionPageable, updatePositionStatus } from '~@/api/org/position'
+import CopyableText from '~@/components/copyable-text/index.vue'
 import DictTag from '~@/components/dict-tag/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
+import TableActions from '~@/components/table-actions/index.vue'
 import { useDict } from '~@/composables/dict'
 import PositionEditModal from './components/position-edit-modal/index.vue'
-
-const { hasAccess } = useAccess()
 
 // 通用状态字典
 const statusFallbackMap = {
@@ -97,37 +98,49 @@ function openEdit(record?: PositionInfoVO | Record<string, any>) {
   editModalRef.value?.open(record as PositionInfoVO | undefined)
 }
 
-function handleToggleStatus(record: PositionInfoVO | Record<string, any>) {
+function buildRowActions(record: PositionInfoVO | Record<string, any>): TableActionItem[] {
   const pos = record as PositionInfoVO
   const targetStatus = pos.status === 1 ? 0 : 1
   const actionText = targetStatus === 1 ? '启用' : '停用'
-  Modal.confirm({
-    title: `确认${actionText}该岗位？`,
-    content: `确定${actionText}岗位【${pos.name}】？`,
-    async onOk() {
-      await updatePositionStatus({ code: pos.code, status: targetStatus })
-      message.success(`${actionText}成功`)
-      superRef.value?.initQuery()
+  return [
+    {
+      label: '修改',
+      access: '101-02-03',
+      onClick: () => openEdit(pos),
     },
-  })
-}
-
-function handleDelete(record: PositionInfoVO | Record<string, any>) {
-  const pos = record as PositionInfoVO
-  Modal.confirm({
-    title: '确认删除该岗位？',
-    content: `确定删除岗位【${pos.name}】？`,
-    async onOk() {
-      await deletePosition({ code: pos.code })
-      message.success('删除成功')
-      superRef.value?.initQuery()
+    {
+      label: actionText,
+      access: '101-02-05',
+      confirm: {
+        title: `确认${actionText}该岗位？`,
+        content: `确定${actionText}岗位【${pos.name}】？`,
+      },
+      onClick: async () => {
+        await updatePositionStatus({ code: pos.code, status: targetStatus })
+        message.success(`${actionText}成功`)
+        superRef.value?.initQuery()
+      },
     },
-  })
+    {
+      label: '删除',
+      access: '101-02-04',
+      danger: true,
+      confirm: {
+        title: '确认删除该岗位？',
+        content: `确定删除岗位【${pos.name}】？`,
+      },
+      onClick: async () => {
+        await deletePosition({ code: pos.code })
+        message.success('删除成功')
+        superRef.value?.initQuery()
+      },
+    },
+  ]
 }
 </script>
 
 <template>
-  <page-container>
+  <page-container full-height>
     <SuperTableCard
       ref="superRef"
       title="岗位管理"
@@ -148,23 +161,13 @@ function handleDelete(record: PositionInfoVO | Record<string, any>) {
 
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'postCode'">
-          <span class="inline-flex items-center gap-1 whitespace-nowrap">{{ record.postCode }}</span>
+          <CopyableText :text="record.postCode" />
         </template>
         <template v-else-if="column.key === 'status'">
           <DictTag dict-type="sys_common_status" :value="record.status" :fallback-map="statusFallbackMap" />
         </template>
         <template v-else-if="column.key === 'action'">
-          <a-space :size="4">
-            <a-button v-if="hasAccess('101-02-03')" type="link" size="small" @click="openEdit(record)">
-              修改
-            </a-button>
-            <a-button v-if="hasAccess('101-02-05')" type="link" size="small" @click="handleToggleStatus(record)">
-              {{ record.status === 1 ? '停用' : '启用' }}
-            </a-button>
-            <a-button v-if="hasAccess('101-02-04')" type="link" size="small" danger @click="handleDelete(record)">
-              删除
-            </a-button>
-          </a-space>
+          <TableActions :items="buildRowActions(record)" />
         </template>
       </template>
     </SuperTableCard>

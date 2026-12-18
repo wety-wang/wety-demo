@@ -2,9 +2,12 @@
 import type { TableColumnType } from 'ant-design-vue'
 import type { SysConfigVO } from '~@/api/system/config'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
-import { message, Modal } from 'ant-design-vue'
+import type { TableActionItem } from '~@/components/table-actions/index.vue'
+import { message } from 'ant-design-vue'
 import { deleteSysConfig, listSysConfigPageable } from '~@/api/system/config'
+import CopyableText from '~@/components/copyable-text/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
+import TableActions from '~@/components/table-actions/index.vue'
 import ConfigEditModal from './components/config-edit-modal/index.vue'
 
 // 参数类型选项
@@ -105,25 +108,36 @@ function openEdit(record?: SysConfigVO | Record<string, any>) {
   editModalRef.value?.open(record as SysConfigVO | undefined)
 }
 
-function handleDelete(record: SysConfigVO | Record<string, any>) {
+function buildRowActions(record: SysConfigVO | Record<string, any>): TableActionItem[] {
   const cfg = record as SysConfigVO
-  if (cfg.builtIn === 1)
-    return
-  Modal.confirm({
-    title: '确认删除该系统参数？',
-    content: `确定删除参数【${cfg.configName}（${cfg.configKey}）】？`,
-    async onOk() {
-      await deleteSysConfig({ code: cfg.code })
-      message.success('删除成功')
-      await appStore.loadPublicConfig(true)
-      superRef.value?.initQuery()
+  return [
+    {
+      label: '修改',
+      access: '103-02-03',
+      onClick: () => openEdit(cfg),
     },
-  })
+    {
+      label: '删除',
+      access: '103-02-04',
+      danger: true,
+      disabled: cfg.builtIn === 1,
+      confirm: {
+        title: '确认删除该系统参数？',
+        content: `确定删除参数【${cfg.configName}（${cfg.configKey}）】？`,
+      },
+      onClick: async () => {
+        await deleteSysConfig({ code: cfg.code })
+        message.success('删除成功')
+        await appStore.loadPublicConfig(true)
+        superRef.value?.initQuery()
+      },
+    },
+  ]
 }
 </script>
 
 <template>
-  <page-container>
+  <page-container full-height>
     <SuperTableCard
       ref="superRef"
       title="系统参数"
@@ -153,9 +167,7 @@ function handleDelete(record: SysConfigVO | Record<string, any>) {
         </template>
 
         <template v-else-if="column.key === 'configKey'">
-          <a-typography-text copyable class="inline-flex items-center gap-1 whitespace-nowrap">
-            {{ record.configKey }}
-          </a-typography-text>
+          <CopyableText :text="record.configKey" />
         </template>
 
         <template v-else-if="column.key === 'configType'">
@@ -171,21 +183,7 @@ function handleDelete(record: SysConfigVO | Record<string, any>) {
         </template>
 
         <template v-else-if="column.key === 'action'">
-          <a-space :size="4">
-            <a-button v-access="'103-02-03'" type="link" size="small" @click="openEdit(record)">
-              修改
-            </a-button>
-            <a-button
-              v-access="'103-02-04'"
-              type="link"
-              size="small"
-              danger
-              :disabled="record.builtIn === 1"
-              @click="handleDelete(record)"
-            >
-              删除
-            </a-button>
-          </a-space>
+          <TableActions :items="buildRowActions(record)" />
         </template>
       </template>
     </SuperTableCard>

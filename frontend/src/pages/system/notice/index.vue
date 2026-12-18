@@ -2,10 +2,12 @@
 import type { TableColumnType } from 'ant-design-vue'
 import type { SysNoticeVO } from '~@/api/system/notice'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
-import { message, Modal } from 'ant-design-vue'
+import type { TableActionItem } from '~@/components/table-actions/index.vue'
+import { message } from 'ant-design-vue'
 import { deleteNotice, listNoticePageable, publishNotice } from '~@/api/system/notice'
 import DictTag from '~@/components/dict-tag/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
+import TableActions from '~@/components/table-actions/index.vue'
 import NoticeEditModal from './components/notice-edit-modal/index.vue'
 
 const superRef = ref<InstanceType<typeof SuperTableCard> | null>(null)
@@ -104,36 +106,49 @@ function openEdit(record?: SysNoticeVO | Record<string, any>) {
   editModalRef.value?.open(record as SysNoticeVO | undefined)
 }
 
-function handlePublish(record: SysNoticeVO | Record<string, any>, targetStatus: number) {
+function buildRowActions(record: SysNoticeVO | Record<string, any>): TableActionItem[] {
   const item = record as SysNoticeVO
-  const text = targetStatus === 1 ? '发布并实时推送' : '撤回'
-  Modal.confirm({
-    title: `确认${text}该通知？`,
-    content: `确定${text}【${item.title}】？`,
-    async onOk() {
-      await publishNotice({ code: item.code, status: targetStatus })
-      message.success(`${targetStatus === 1 ? '发布' : '撤回'}成功`)
-      superRef.value?.initQuery()
+  const targetStatus = item.status !== 1 ? 1 : 2
+  const publishText = targetStatus === 1 ? '发布并实时推送' : '撤回'
+  return [
+    {
+      label: '修改',
+      access: '103-05-03',
+      onClick: () => openEdit(item),
     },
-  })
-}
-
-function handleDelete(record: SysNoticeVO | Record<string, any>) {
-  const item = record as SysNoticeVO
-  Modal.confirm({
-    title: '确认删除该通知？',
-    content: `确定删除【${item.title}】？`,
-    async onOk() {
-      await deleteNotice({ code: item.code })
-      message.success('删除成功')
-      superRef.value?.initQuery()
+    {
+      label: targetStatus === 1 ? '发布' : '撤回',
+      access: '103-05-05',
+      confirm: {
+        title: `确认${publishText}该通知？`,
+        content: `确定${publishText}【${item.title}】？`,
+      },
+      onClick: async () => {
+        await publishNotice({ code: item.code, status: targetStatus })
+        message.success(`${targetStatus === 1 ? '发布' : '撤回'}成功`)
+        superRef.value?.initQuery()
+      },
     },
-  })
+    {
+      label: '删除',
+      access: '103-05-04',
+      danger: true,
+      confirm: {
+        title: '确认删除该通知？',
+        content: `确定删除【${item.title}】？`,
+      },
+      onClick: async () => {
+        await deleteNotice({ code: item.code })
+        message.success('删除成功')
+        superRef.value?.initQuery()
+      },
+    },
+  ]
 }
 </script>
 
 <template>
-  <page-container>
+  <page-container full-height>
     <SuperTableCard
       ref="superRef"
       title="通知公告"
@@ -160,38 +175,7 @@ function handleDelete(record: SysNoticeVO | Record<string, any>) {
           <DictTag dict-type="sys_notice_status" :value="record.status" :fallback-map="noticeStatusFallbackMap" />
         </template>
         <template v-else-if="column.key === 'action'">
-          <a-space :size="4">
-            <a-button v-access="'103-05-03'" type="link" size="small" @click="openEdit(record)">
-              修改
-            </a-button>
-            <a-button
-              v-if="record.status !== 1"
-              v-access="'103-05-05'"
-              type="link"
-              size="small"
-              @click="handlePublish(record, 1)"
-            >
-              发布
-            </a-button>
-            <a-button
-              v-else
-              v-access="'103-05-05'"
-              type="link"
-              size="small"
-              @click="handlePublish(record, 2)"
-            >
-              撤回
-            </a-button>
-            <a-button
-              v-access="'103-05-04'"
-              type="link"
-              size="small"
-              danger
-              @click="handleDelete(record)"
-            >
-              删除
-            </a-button>
-          </a-space>
+          <TableActions :items="buildRowActions(record)" />
         </template>
       </template>
     </SuperTableCard>

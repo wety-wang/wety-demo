@@ -93,11 +93,11 @@ defineExpose({ open })
 </script>
 
 <template>
-  <a-modal
+  <CrudModal
     v-model:open="visible"
     :title="title"
     :confirm-loading="confirmLoading"
-    width="520px"
+    :width="520"
     @ok="handleOk"
     @cancel="handleCancel"
   >
@@ -139,7 +139,7 @@ defineExpose({ open })
         <a-textarea v-model:value="formData.remark" :maxlength="500" :rows="3" placeholder="请输入备注" />
       </a-form-item>
     </a-form>
-  </a-modal>
+  </CrudModal>
 </template>
 
 <style scoped lang="less">

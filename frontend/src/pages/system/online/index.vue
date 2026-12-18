@@ -2,9 +2,11 @@
 import type { TableColumnType } from 'ant-design-vue'
 import type { OnlineSessionVO } from '~@/api/system/online'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
-import { message, Modal } from 'ant-design-vue'
+import type { TableActionItem } from '~@/components/table-actions/index.vue'
+import { message } from 'ant-design-vue'
 import { forceLogoutSession, listOnlineSessionPageable } from '~@/api/system/online'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
+import TableActions from '~@/components/table-actions/index.vue'
 
 const superRef = ref<InstanceType<typeof SuperTableCard> | null>(null)
 
@@ -87,22 +89,30 @@ const formSchema: FormItemSchema[] = [
   { name: 'loginIp', label: '登录IP', type: 'input', placeholder: '请输入IP' },
 ]
 
-function handleForceLogout(record: OnlineSessionVO | Record<string, any>) {
+function buildRowActions(record: OnlineSessionVO | Record<string, any>): TableActionItem[] {
   const session = record as OnlineSessionVO
-  Modal.confirm({
-    title: '确认强制下线？',
-    content: `确定将用户【${session.userName || session.loginName || session.accountCode}】的会话强制下线？`,
-    async onOk() {
-      await forceLogoutSession({ code: session.code })
-      message.success('已强制下线')
-      superRef.value?.initQuery()
+  return [
+    {
+      label: '强退',
+      access: '103-03-02',
+      danger: true,
+      disabled: !!session.current,
+      confirm: {
+        title: '确认强制下线？',
+        content: `确定将用户【${session.userName || session.loginName || session.accountCode}】的会话强制下线？`,
+      },
+      onClick: async () => {
+        await forceLogoutSession({ code: session.code })
+        message.success('已强制下线')
+        superRef.value?.initQuery()
+      },
     },
-  })
+  ]
 }
 </script>
 
 <template>
-  <page-container>
+  <page-container full-height>
     <SuperTableCard
       ref="superRef"
       title="在线用户"
@@ -125,16 +135,7 @@ function handleForceLogout(record: OnlineSessionVO | Record<string, any>) {
           </a-space>
         </template>
         <template v-else-if="column.key === 'action'">
-          <a-button
-            v-access="'103-03-02'"
-            type="link"
-            danger
-            size="small"
-            :disabled="record.current"
-            @click="handleForceLogout(record)"
-          >
-            强退
-          </a-button>
+          <TableActions :items="buildRowActions(record)" />
         </template>
       </template>
     </SuperTableCard>
