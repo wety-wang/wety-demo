@@ -1,0 +1,38 @@
+# 生产环境差异配置（敏感与环境相关参数统一通过环境变量注入）
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3307/wety_demo?useUnicode=true&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true&tinyInt1isBit=false&serverTimezone=Asia/Shanghai}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:123456}
+  jpa:
+    show-sql: false
+  data:
+    redis:
+      # 生产使用 redis 模式时应显式注入 REDIS_HOST；保留默认值以兼容 CACHE_TYPE=caffeine 单机启动
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+
+# 生产默认启用 Redis 健康检查（若单机模式且未部署 Redis，可通过 REDIS_HEALTH_ENABLED=false 关闭）
+management:
+  health:
+    redis:
+      enabled: ${REDIS_HEALTH_ENABLED:true}
+
+# 应用生产期差异配置
+application:
+  swagger:
+    # 生产环境强制关闭接口文档
+    switch: false
+  security:
+    sm2:
+      # 生产环境必须通过环境变量注入独立 SM2 密钥对，禁止复用开发默认密钥
+      public-key: ${SM2_PUBLIC_KEY:}
+      private-key: ${SM2_PRIVATE_KEY:}
+  cache:
+    # 生产环境默认使用 Redis 分布式缓存与限流
+    type: ${CACHE_TYPE:redis}
+  upload:
+    # 生产对外访问基础地址（如 https://api.example.com），未配置时返回相对路径
+    host: ${UPLOAD_HOST:}

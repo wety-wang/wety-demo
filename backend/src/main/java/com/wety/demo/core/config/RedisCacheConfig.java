@@ -47,7 +47,7 @@ public class RedisCacheConfig {
             @Value("${application.cache.redis-key-prefix:wety:cache:}") String keyPrefix) {
         RedisCacheConfiguration baseConfig = buildBaseConfig(keyPrefix, Duration.ofMinutes(30));
 
-        Map<String, RedisCacheConfiguration> cacheConfigs = new HashMap<>(8);
+        Map<String, RedisCacheConfiguration> cacheConfigs = HashMap.newHashMap(8);
         cacheConfigs.put(CacheConfiguration.CACHE_CAPTCHA, buildBaseConfig(keyPrefix, Duration.ofMinutes(5)));
         cacheConfigs.put(CacheConfiguration.CACHE_AUTH_SESSION,
                 buildBaseConfig(keyPrefix, Duration.ofMillis(Math.max(sessionTimeoutMillis, 60_000L))));

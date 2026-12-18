@@ -1,34 +1,18 @@
 logging:
   config: classpath:log4j.xml
   level:
-    root: info # 在这里指定日志级别，可覆盖log4j.xml中的配置
-    org.hibernate.SQL: info #只有是debug级别时，才输出sql
-    org.hibernate.orm.jdbc.bind: trace #只有是trace级别时，才输出参数
+    # 在这里指定日志级别，可覆盖log4j.xml中的配置
+    root: ${LOG_LEVEL_ROOT:info}
 
 server:
   # TODO 更换系统端口
-  port: 6676
+  port: ${SERVER_PORT:6676}
   tomcat:
     basedir: /tmp
 
 spring:
   profiles:
-    active: dev
-  flyway:
-    enabled: ${FLYWAY_ENABLED:true}
-    baseline-on-migrate: true
-    baseline-version: 0
-    validate-on-migrate: true
-    locations: classpath:db/migration
-  data:
-    redis:
-      host: ${REDIS_HOST:127.0.0.1}
-      port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
-      database: ${REDIS_DATABASE:0}
-      timeout: 3s
-      repositories:
-        enabled: false
+    active: ${SPRING_PROFILES_ACTIVE:dev}
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: GMT+8
@@ -37,6 +21,25 @@ spring:
       # 必须带单位，避免在不同环境下解析失败（如默认按字节解析）
       max-file-size: 200MB
       max-request-size: 200MB
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    type: com.alibaba.druid.pool.DruidDataSource
+  jpa:
+    database: mysql
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    baseline-on-migrate: true
+    baseline-version: 0
+    validate-on-migrate: true
+    locations: classpath:db/migration
+  data:
+    redis:
+      timeout: 3s
+      repositories:
+        enabled: false
 
 # Actuator 监控端点配置
 management:
@@ -49,16 +52,22 @@ management:
       show-details: when_authorized
   health:
     redis:
-      enabled: ${REDIS_HEALTH_ENABLED:true}
+      enabled: ${REDIS_HEALTH_ENABLED:false}
 
-# 应用通用默认安全配置
+# 应用通用配置
 application:
-  cache:
-    # 缓存与限流存储实现：caffeine（默认单机）/ redis（多实例分布式）
-    type: ${CACHE_TYPE:redis}
-    redis-key-prefix: ${CACHE_REDIS_PREFIX:wety:cache:}
+  swagger:
+    # swagger是否开启: true/false（默认关闭，仅开发环境按需开启）
+    switch: false
   authentication:
+    # 认证拦截是否开启: true/false
+    switch: true
+    # 免拦截接口 逗号隔开
+    exclude:
+      urls: ""
     session:
+      # session超时时间（毫秒），默认 30 分钟
+      timeoutmillis: 1800000
       # 会话续期节流间隔（毫秒），默认 5 分钟
       refresh-interval-millis: 300000
     login-fail:
@@ -66,6 +75,16 @@ application:
       max-attempts: 5
       # 达到阈值后的锁定时长（分钟）
       lock-minutes: 15
+  authorization:
+    # 鉴权拦截是否开启: true/false
+    switch: true
+  filter:
+    # 过滤器匹配的 URL Pattern，可按需调整
+    pattern: /bac/*
+  cache:
+    # 缓存与限流存储实现：caffeine（默认单机）/ redis（多实例分布式）
+    type: ${CACHE_TYPE:caffeine}
+    redis-key-prefix: ${CACHE_REDIS_PREFIX:wety:cache:}
   upload:
     # 存储驱动类型：local（默认本地磁盘）/ s3（兼容 MinIO / OSS / COS）
     storage-type: ${UPLOAD_STORAGE_TYPE:local}
