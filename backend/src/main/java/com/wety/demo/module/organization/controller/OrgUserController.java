@@ -60,7 +60,7 @@ public class OrgUserController {
      */
     @PostMapping(value = "/listPageable")
     @Operation(summary = "分页查询用户")
-    @Permission(code = "101-03-01", parentCode = "101-03-00", name = "查看列表", leafNode = GlobalConst.YES, order = 1)
+    @Permission(code = "101-03-01", parentCode = "101-03-00", name = "查看列表", leafNode = GlobalConst.YES, dependencyCodes = {"101-01-01"}, order = 1)
     @OperationLog(
             operationType = OperationType.QUERY,
             spelKeys = {"dto=queryDTO"},
@@ -95,7 +95,7 @@ public class OrgUserController {
      */
     @PostMapping(value = "/add")
     @Operation(summary = "新增用户")
-    @Permission(code = "101-03-02", parentCode = "101-03-00", name = "新增用户", leafNode = GlobalConst.YES, order = 2)
+    @Permission(code = "101-03-02", parentCode = "101-03-00", name = "新增用户", leafNode = GlobalConst.YES, dependencyCodes = {"101-01-01"}, order = 2)
     @OperationLog(
             operationType = OperationType.CREATE,
             spelKeys = {"dto=addDTO"},
@@ -114,7 +114,7 @@ public class OrgUserController {
      */
     @PostMapping(value = "/update")
     @Operation(summary = "修改用户")
-    @Permission(code = "101-03-03", parentCode = "101-03-00", name = "修改用户", leafNode = GlobalConst.YES, order = 3)
+    @Permission(code = "101-03-03", parentCode = "101-03-00", name = "修改用户", leafNode = GlobalConst.YES, dependencyCodes = {"101-01-01"}, order = 3)
     @OperationLog(
             operationType = OperationType.UPDATE,
             spelKeys = {"dto=updateDTO"},
@@ -214,7 +214,7 @@ public class OrgUserController {
      */
     @PostMapping(value = "/importTemplate")
     @Operation(summary = "下载用户导入模板")
-    @Permission(code = "101-03-02", parentCode = "101-03-00", name = "新增用户", leafNode = GlobalConst.YES, order = 2)
+    @Permission(code = "101-03-02", parentCode = "101-03-00", name = "新增用户", leafNode = GlobalConst.YES, dependencyCodes = {"101-01-01"}, order = 2)
     public void importTemplate(HttpServletResponse response) {
         OrgUserImportExcelVO sample = new OrgUserImportExcelVO();
         sample.setLoginName("zhangsan");
@@ -237,7 +237,7 @@ public class OrgUserController {
     @RepeatSubmit(intervalMillis = 3000L)
     @RateLimit(count = 10, windowSeconds = 60, limitType = RateLimit.LimitType.USER)
     @Operation(summary = "批量导入用户")
-    @Permission(code = "101-03-02", parentCode = "101-03-00", name = "新增用户", leafNode = GlobalConst.YES, order = 2)
+    @Permission(code = "101-03-02", parentCode = "101-03-00", name = "新增用户", leafNode = GlobalConst.YES, dependencyCodes = {"101-01-01"}, order = 2)
     @OperationLog(
             operationType = OperationType.CREATE,
             descriptionTemplate = "'批量导入用户'"

@@ -65,6 +65,15 @@ public class AccountDetailVO {
     @Schema(description = "用户权限列表")
     private List<String> permissionCodes;
 
+    @Schema(description = "是否拥有全部数据权限")
+    private Boolean allDataScope;
+
+    @Schema(description = "当前账号可分配的数据权限范围编码列表")
+    private List<Integer> assignableDataScopes;
+
+    @Schema(description = "当前账号数据权限允许访问的部门编码列表")
+    private List<String> allowedDeptCodes;
+
     public AccountDetailVO(AccountEntity entity) {
         this.code = entity.getCode();
         this.loginName = entity.getLoginName();
@@ -179,6 +188,30 @@ public class AccountDetailVO {
 
     public void setPermissionCodes(List<String> permissionCodes) {
         this.permissionCodes = permissionCodes;
+    }
+
+    public Boolean getAllDataScope() {
+        return allDataScope;
+    }
+
+    public void setAllDataScope(Boolean allDataScope) {
+        this.allDataScope = allDataScope;
+    }
+
+    public List<Integer> getAssignableDataScopes() {
+        return assignableDataScopes;
+    }
+
+    public void setAssignableDataScopes(List<Integer> assignableDataScopes) {
+        this.assignableDataScopes = assignableDataScopes;
+    }
+
+    public List<String> getAllowedDeptCodes() {
+        return allowedDeptCodes;
+    }
+
+    public void setAllowedDeptCodes(List<String> allowedDeptCodes) {
+        this.allowedDeptCodes = allowedDeptCodes;
     }
 
     @Override

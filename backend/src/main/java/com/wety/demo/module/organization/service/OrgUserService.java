@@ -42,6 +42,7 @@ import com.wety.demo.module.system.service.OnlineSessionService;
 import com.wety.demo.module.system.service.SysConfigService;
 import com.wety.demo.module.user.constant.AccountTypeConst;
 import com.wety.demo.module.user.service.PermissionService;
+import com.wety.demo.module.user.support.RolePermissionBoundarySupport;
 import com.wety.demo.common.response.PageResult;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -143,6 +144,9 @@ public class OrgUserService {
 
     @Autowired(required = false)
     private PermissionService permissionService;
+
+    @Autowired(required = false)
+    private RolePermissionBoundarySupport boundarySupport;
 
     /**
      * 分页查询用户列表（受数据权限引擎自动过滤）。
@@ -336,24 +340,9 @@ public class OrgUserService {
             dataScopeChecker.assertAccessible(primaryDeptCode, entity.getCode());
         }
 
-        boolean isSelfUpdate = currentAccount != null && entity.getCode().equals(currentAccount.getCode());
         Set<String> normalizedRoleCodes = normalizeCodeList(updateDTO.getRoleCodes());
-        if (!isSuperAdmin(currentAccount)) {
-            if (isSelfUpdate) {
-                // 非超管修改自身信息时，禁止篡改自身角色列表；未传或保持一致时保留原角色
-                if (updateDTO.getRoleCodes() != null) {
-                    List<String> existingRoleCodes = accountRoleLinkEntityRepository
-                            .findDistinctRoleCodesByAccountCode(entity.getCode());
-                    Set<String> existingSet = existingRoleCodes == null
-                            ? Collections.emptySet()
-                            : new LinkedHashSet<>(existingRoleCodes);
-                    if (!existingSet.equals(normalizedRoleCodes)) {
-                        throw new CustomException("禁止修改当前登录账号的角色");
-                    }
-                }
-            } else if (!normalizedRoleCodes.isEmpty()) {
-                assertAssignableRoles(currentAccount, normalizedRoleCodes);
-            }
+        if (!isSuperAdmin(currentAccount) && !normalizedRoleCodes.isEmpty()) {
+            assertAssignableRoles(currentAccount, normalizedRoleCodes);
         }
 
         Date now = new Date();
@@ -364,12 +353,10 @@ public class OrgUserService {
         entity.setUpdateTime(now);
         accountEntityRepository.save(entity);
 
-        // 同步主部门、岗位及角色关联（非超管修改自身时跳过角色覆盖，防止自提权）
+        // 同步主部门、岗位及角色关联
         syncPrimaryDeptLink(entity.getCode(), primaryDeptCode, now);
         syncPositionLinks(entity.getCode(), updateDTO.getPositionCodes(), now);
-        if (isSuperAdmin(currentAccount) || !isSelfUpdate) {
-            syncRoleLinks(entity.getCode(), updateDTO.getRoleCodes());
-        }
+        syncRoleLinks(entity.getCode(), updateDTO.getRoleCodes());
 
         log.info("修改用户成功，code: {}, primaryDeptCode: {}", code, primaryDeptCode);
     }
@@ -694,6 +681,10 @@ public class OrgUserService {
      * 校验非超管操作人拟分配的角色未超出其自身功能权限及数据权限范围，防止角色垂直越权。
      */
     private void assertAssignableRoles(AccountEntity operator, Set<String> targetRoleCodes) {
+        if (boundarySupport != null) {
+            boundarySupport.assertAssignableRoles(operator, targetRoleCodes);
+            return;
+        }
         if (operator == null || StringUtils.isBlank(operator.getCode())) {
             throw new CustomException("未登录或无权分配角色", 401);
         }

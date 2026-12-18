@@ -6,8 +6,6 @@ import com.wety.demo.common.dto.UniversalCodeDTO;
 import com.wety.demo.core.annotation.LoginOnly;
 import com.wety.demo.core.annotation.OperationLog;
 import com.wety.demo.core.annotation.Permission;
-import com.wety.demo.core.annotation.PermissionHolder;
-import com.wety.demo.core.authorization.PermissionCache;
 import com.wety.demo.module.auditlog.constant.OperationType;
 import com.wety.demo.module.user.dto.RoleAddDTO;
 import com.wety.demo.module.user.dto.RoleDataScopeUpdateDTO;
@@ -36,6 +34,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -169,12 +168,7 @@ public class RoleController {
             descriptionTemplate = "'查询角色权限：' + #dto.code"
     )
     public RolePermissionVO queryPermission(@Valid @RequestBody UniversalCodeDTO dto) {
-        List<String> codes = permissionService.listLeafPermissionCode(dto.getCode());
-        List<PermissionHolder> hierarchicalList = PermissionCache.getPermissionHierarchicalList();
-        RolePermissionVO rolePermissionVO = new RolePermissionVO();
-        rolePermissionVO.setCodes(codes);
-        rolePermissionVO.setHierarchicalList(hierarchicalList);
-        return rolePermissionVO;
+        return permissionService.queryRolePermission(dto.getCode());
     }
 
     /**
@@ -217,15 +211,16 @@ public class RoleController {
     }
 
     /**
-     * 查询全部未删除用户（供角色关联用户弹窗下拉使用）。
+     * 查询全部未删除用户（供角色关联用户弹窗或部门负责人下拉使用；传入 roleCode 时自动排除已关联该角色的用户）。
      *
+     * @param roleCode 可选，需要排除的角色业务编码
      * @return 未删除用户列表
      */
     @LoginOnly
     @GetMapping(value = "/listAllUser")
     @Operation(summary = "查询所有有效用户")
-    public List<CodeNameDTO> listAllUser() {
-        return userService.listUser();
+    public List<CodeNameDTO> listAllUser(@RequestParam(value = "roleCode", required = false) String roleCode) {
+        return userService.listUserExcludingRole(roleCode);
     }
 
     /**
@@ -274,7 +269,7 @@ public class RoleController {
      */
     @PostMapping(value = "/queryDataScope")
     @Operation(summary = "查询角色数据权限")
-    @Permission(code = "101-04-10", parentCode = "101-04-00", name = "查看数据权限", leafNode = GlobalConst.YES, order = 10)
+    @Permission(code = "101-04-10", parentCode = "101-04-00", name = "查看数据权限", leafNode = GlobalConst.YES, dependencyCodes = {"101-01-01"}, order = 10)
     @OperationLog(
             operationType = OperationType.QUERY,
             spelKeys = {"dto=dto"},
@@ -292,7 +287,7 @@ public class RoleController {
      */
     @PostMapping(value = "/updateDataScope")
     @Operation(summary = "修改角色数据权限")
-    @Permission(code = "101-04-11", parentCode = "101-04-00", name = "修改数据权限", leafNode = GlobalConst.YES, order = 11)
+    @Permission(code = "101-04-11", parentCode = "101-04-00", name = "修改数据权限", leafNode = GlobalConst.YES, dependencyCodes = {"101-01-01"}, order = 11)
     @OperationLog(
             operationType = OperationType.UPDATE,
             spelKeys = {"dto=dto"},

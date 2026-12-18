@@ -15,10 +15,12 @@ import com.wety.demo.common.response.PageResult;
 import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.config.CacheConfiguration;
 import com.wety.demo.core.datascope.DataScopeEnum;
+import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.user.dto.RoleAddDTO;
 import com.wety.demo.module.user.dto.RoleDataScopeUpdateDTO;
 import com.wety.demo.module.user.dto.RolePageQueryDTO;
 import com.wety.demo.module.user.dto.RoleUpdateDTO;
+import com.wety.demo.module.user.support.RolePermissionBoundarySupport;
 import com.wety.demo.module.user.vo.RoleDataScopeVO;
 import com.wety.demo.module.user.vo.RoleInfoVO;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -80,6 +82,9 @@ public class RoleService {
     @Autowired(required = false)
     private CacheManager cacheManager;
 
+    @Autowired(required = false)
+    private RolePermissionBoundarySupport boundarySupport;
+
     /**
      * 分页查询未删除角色列表。
      *
@@ -113,6 +118,12 @@ public class RoleService {
         if (CollectionUtils.isEmpty(roles)) {
             return Collections.emptyList();
         }
+        if (boundarySupport != null) {
+            roles = boundarySupport.filterManageableRoles(AppThreadLocal.getInstance().getCurrentAccount(), roles);
+            if (CollectionUtils.isEmpty(roles)) {
+                return Collections.emptyList();
+            }
+        }
         return roles.stream().map(role -> {
             CodeNameDTO dto = new CodeNameDTO();
             dto.setCode(role.getCode());
@@ -140,6 +151,10 @@ public class RoleService {
 
         Integer dataScope = saveDTO.getDataScope() == null ? DataScopeEnum.SELF.getCode() : saveDTO.getDataScope();
         List<String> validDeptCodes = validateDataScopeAndDepts(dataScope, saveDTO.getDeptCodes());
+        if (boundarySupport != null) {
+            boundarySupport.assertDataScopeWithinOperator(
+                    boundarySupport.requireOperator(), dataScope, validDeptCodes);
+        }
 
         Date now = new Date();
         RoleEntity saveEntity = new RoleEntity();
@@ -169,6 +184,9 @@ public class RoleService {
         }
         Optional<RoleEntity> optionalEntity = roleEntityRepository.findByCodeAndDeleted(saveDTO.getCode(), GlobalConst.NOT);
         RoleEntity roleEntity = optionalEntity.orElseThrow(() -> new CustomException("角色不存在"));
+        if (boundarySupport != null) {
+            boundarySupport.assertRoleManageable(boundarySupport.requireOperator(), roleEntity);
+        }
         if (roleEntityRepository.existsByNameAndDeletedAndCodeNot(name, GlobalConst.NOT, roleEntity.getCode())) {
             throw new CustomException("角色名称已存在");
         }
@@ -191,6 +209,9 @@ public class RoleService {
     public void delete(String code) {
         Optional<RoleEntity> roleEntityOptional = roleEntityRepository.findByCodeAndDeleted(code, GlobalConst.NOT);
         RoleEntity roleEntity = roleEntityOptional.orElseThrow(() -> new CustomException(GlobalConst.DELETE_ERROR));
+        if (boundarySupport != null) {
+            boundarySupport.assertRoleManageable(boundarySupport.requireOperator(), roleEntity);
+        }
 
         roleEntity.setDeleted(GlobalConst.YESI);
         roleEntity.setUpdateTime(new Date());
@@ -231,6 +252,9 @@ public class RoleService {
         }
         RoleEntity roleEntity = roleEntityRepository.findByCodeAndDeleted(roleCode, GlobalConst.NOT)
                 .orElseThrow(() -> new CustomException("角色不存在"));
+        if (boundarySupport != null) {
+            boundarySupport.assertRoleManageable(boundarySupport.requireOperator(), roleEntity);
+        }
 
         DataScopeEnum scopeEnum = DataScopeEnum.fromCode(roleEntity.getDataScope());
         RoleDataScopeVO vo = new RoleDataScopeVO();
@@ -260,6 +284,9 @@ public class RoleService {
         }
         RoleEntity roleEntity = roleEntityRepository.findByCodeAndDeleted(dto.getRoleCode(), GlobalConst.NOT)
                 .orElseThrow(() -> new CustomException("角色不存在"));
+        if (boundarySupport != null) {
+            boundarySupport.assertRoleManageable(boundarySupport.requireOperator(), roleEntity);
+        }
         applyRoleDataScope(roleEntity, dto.getDataScope(), dto.getDeptCodes());
     }
 
@@ -293,6 +320,10 @@ public class RoleService {
      */
     private void applyRoleDataScope(RoleEntity roleEntity, Integer dataScope, List<String> deptCodes) {
         List<String> validDeptCodes = validateDataScopeAndDepts(dataScope, deptCodes);
+        if (boundarySupport != null) {
+            boundarySupport.assertDataScopeWithinOperator(
+                    boundarySupport.requireOperator(), dataScope, validDeptCodes);
+        }
         Date now = new Date();
         roleEntity.setDataScope(dataScope);
         roleEntity.setUpdateTime(now);

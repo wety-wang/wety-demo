@@ -412,7 +412,7 @@ export default [
         meta: {
           title: '部门管理',
           keepAlive: true,
-          access: ['101-01-00', '101-01-01'],
+          access: ['101-01-01'],
         },
       },
       {
@@ -422,7 +422,7 @@ export default [
         meta: {
           title: '岗位管理',
           keepAlive: true,
-          access: ['101-02-00', '101-02-01'],
+          access: ['101-02-01'],
         },
       },
       {
@@ -432,7 +432,7 @@ export default [
         meta: {
           title: '用户管理',
           keepAlive: true,
-          access: ['101-03-00', '101-03-01'],
+          access: ['101-03-01'],
         },
       },
       {
@@ -442,7 +442,7 @@ export default [
         meta: {
           title: '角色管理',
           keepAlive: true,
-          access: ['101-04-00', '101-04-01'],
+          access: ['101-04-01'],
         },
       },
     ],
@@ -466,7 +466,7 @@ export default [
         meta: {
           title: '登录日志',
           keepAlive: true,
-          access: ['102-01-00', '102-01-01'],
+          access: ['102-01-01'],
         },
       },
       {
@@ -476,7 +476,7 @@ export default [
         meta: {
           title: '操作日志',
           keepAlive: true,
-          access: ['102-02-00', '102-02-01'],
+          access: ['102-02-01'],
         },
       },
     ],
@@ -500,7 +500,7 @@ export default [
         meta: {
           title: '数据字典',
           keepAlive: true,
-          access: ['103-01-00', '103-01-01'],
+          access: ['103-01-01'],
         },
       },
       {
@@ -510,7 +510,7 @@ export default [
         meta: {
           title: '系统参数',
           keepAlive: true,
-          access: ['103-02-00', '103-02-01'],
+          access: ['103-02-01'],
         },
       },
       {
@@ -520,7 +520,7 @@ export default [
         meta: {
           title: '在线用户',
           keepAlive: true,
-          access: ['103-03-00', '103-03-01'],
+          access: ['103-03-01'],
         },
       },
       {
@@ -530,7 +530,7 @@ export default [
         meta: {
           title: '文件管理',
           keepAlive: true,
-          access: ['103-04-00', '103-04-01'],
+          access: ['103-04-01'],
         },
       },
       {
@@ -540,7 +540,7 @@ export default [
         meta: {
           title: '通知公告',
           keepAlive: true,
-          access: ['103-05-00', '103-05-01'],
+          access: ['103-05-01'],
         },
       },
       {
@@ -550,7 +550,7 @@ export default [
         meta: {
           title: '定时任务',
           keepAlive: true,
-          access: ['103-06-00', '103-06-01'],
+          access: ['103-06-01'],
         },
       },
     ],

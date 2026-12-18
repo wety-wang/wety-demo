@@ -5,6 +5,8 @@ import { message, Modal } from 'ant-design-vue'
 import { addRoleUser, deleteRoleUser, listAllUser, listRoleUserPageable } from '~@/api/org/role'
 
 const { hasAccess } = useAccess()
+const userStore = useUserStore()
+const currentUserCode = computed(() => String(userStore.userInfo?.id ?? ''))
 
 const visible = ref(false)
 const roleCode = ref<string>('')
@@ -18,8 +20,11 @@ const dataSource = ref<RoleUserInfoVO[]>([])
 
 async function open(code: string) {
   roleCode.value = code
-  visible.value = true
+  query.userName = ''
   pageNumber.value = 1
+  dataSource.value = []
+  total.value = 0
+  visible.value = true
   await fetchList()
 }
 
@@ -43,9 +48,12 @@ async function fetchList() {
 async function handleDelete(record: RoleUserInfoVO) {
   Modal.confirm({
     title: '确认移除',
-    content: `确定将用户【${record.accountName || record.accountCode}】从角色移除？`,
+    content: `确定将用户【${record.accountName || record.loginName || record.accountCode}】从角色移除？`,
     async onOk() {
       await deleteRoleUser({ roleCode: record.roleCode, accountCode: record.accountCode })
+      if (record.accountCode === currentUserCode.value) {
+        await userStore.refreshAuthPermissions().catch(() => {})
+      }
       message.success('移除成功')
       await fetchList()
     },
@@ -59,6 +67,7 @@ function close() {
 // 添加用户选择弹窗
 const addVisible = ref(false)
 const addLoading = ref(false)
+const addTableKey = ref(0)
 const addQuery = reactive({ name: '' })
 const addPageNumber = ref(1)
 const addPageSize = ref(10)
@@ -82,16 +91,19 @@ const addTableData = computed(() => {
 })
 
 async function openAdd() {
-  addVisible.value = true
-  selectedRowKeys.value = []
+  addQuery.name = ''
   addPageNumber.value = 1
+  selectedRowKeys.value = []
+  addDataSourceRaw.value = []
+  addTableKey.value += 1
+  addVisible.value = true
   await fetchAddList()
 }
 
 async function fetchAddList() {
   addLoading.value = true
   try {
-    const res = await listAllUser()
+    const res = await listAllUser(roleCode.value)
     addDataSourceRaw.value = res || []
   }
   finally {
@@ -108,13 +120,22 @@ async function handleAddOk() {
   try {
     const accountCodes = selectedRowKeys.value.map(k => String(k))
     await addRoleUser({ roleCode: roleCode.value, accountCodes })
+    if (accountCodes.includes(currentUserCode.value)) {
+      await userStore.refreshAuthPermissions().catch(() => {})
+    }
     message.success('添加成功')
     addVisible.value = false
+    selectedRowKeys.value = []
     await fetchList()
   }
   finally {
     addLoading.value = false
   }
+}
+
+function handleAddCancel() {
+  addVisible.value = false
+  selectedRowKeys.value = []
 }
 
 function onAddSelectionChange(keys: (string | number)[], _rows: any[]) {
@@ -147,19 +168,33 @@ defineExpose({ open })
       bordered
       size="middle"
     >
-      <a-table-column key="accountName" title="用户名称" data-index="accountName" />
+      <a-table-column key="accountName" title="用户姓名" data-index="accountName">
+        <template #default="{ text }">
+          {{ text || '-' }}
+        </template>
+      </a-table-column>
+      <a-table-column key="loginName" title="登录名" data-index="loginName">
+        <template #default="{ text }">
+          {{ text || '-' }}
+        </template>
+      </a-table-column>
       <a-table-column key="action" title="操作" :width="120">
         <template #default="{ record }">
-          <a-button v-if="hasAccess('101-04-09')" type="link" danger @click="handleDelete(record)">
+          <a-button
+            v-if="hasAccess('101-04-09')"
+            type="link"
+            danger
+            @click="handleDelete(record)"
+          >
             移除
           </a-button>
         </template>
       </a-table-column>
     </a-table>
 
-    <CrudModal v-model:open="addVisible" title="选择用户" :width="900" :confirm-loading="addLoading" @ok="handleAddOk" @cancel="() => addVisible = false">
+    <CrudModal v-model:open="addVisible" title="选择用户" :width="900" :confirm-loading="addLoading" @ok="handleAddOk" @cancel="handleAddCancel">
       <div style="margin-bottom: 12px; display: flex; gap: 8px; align-items: center;">
-        <a-input v-model:value="addQuery.name" allow-clear placeholder="按用户名称筛选" style="width: 240px;" />
+        <a-input v-model:value="addQuery.name" allow-clear placeholder="按用户姓名筛选" style="width: 240px;" />
         <a-button type="primary" @click="() => { addPageNumber = 1 }">
           查询
         </a-button>
@@ -168,6 +203,7 @@ defineExpose({ open })
         </a-button>
       </div>
       <a-table
+        :key="addTableKey"
         :data-source="addTableData"
         :loading="addLoading"
         :pagination="{ current: addPageNumber, pageSize: addPageSize, total: addTotalComputed, onChange: (p: number, s: number) => { addPageNumber = p; addPageSize = s } }"
@@ -176,7 +212,7 @@ defineExpose({ open })
         size="middle"
         :row-selection="{ selectedRowKeys, onChange: onAddSelectionChange }"
       >
-        <a-table-column key="name" title="用户名称" data-index="name" />
+        <a-table-column key="name" title="用户姓名" data-index="name" />
       </a-table>
     </CrudModal>
   </CrudModal>

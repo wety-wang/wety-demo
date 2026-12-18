@@ -12,6 +12,9 @@ export interface AccountDTO {
   roleNames?: string
   roleCodes?: string[]
   permissionCodes?: (string | number)[]
+  allDataScope?: boolean
+  assignableDataScopes?: number[]
+  allowedDeptCodes?: string[]
 }
 
 export interface UpdateProfileParams {

@@ -47,6 +47,17 @@ export async function uploadResourceFile(file: File) {
 }
 
 /**
+ * 文件管理专用上传文件（受按钮权限 103-04-03 控制）
+ */
+export async function uploadFileManageResource(file: File) {
+  const formData = new FormData()
+  formData.append('file', file)
+  return usePost<GeneralResourceVO>('/bac/system/file/upload', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
+
+/**
  * 删除文件资源
  */
 export async function deleteFileResource(data: UniversalCodeDTO) {

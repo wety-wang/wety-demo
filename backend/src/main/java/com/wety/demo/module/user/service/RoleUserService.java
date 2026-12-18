@@ -9,9 +9,11 @@ import com.wety.demo.common.entity.RoleEntity;
 import com.wety.demo.common.entity.RoleEntityRepository;
 import com.wety.demo.common.exception.CustomException;
 import com.wety.demo.common.response.PageResult;
+import com.wety.demo.core.datascope.DataScopeChecker;
 import com.wety.demo.module.user.dto.RoleUserAddDTO;
 import com.wety.demo.module.user.dto.RoleUserDeleteDTO;
 import com.wety.demo.module.user.dto.RoleUserPageQueryDTO;
+import com.wety.demo.module.user.support.RolePermissionBoundarySupport;
 import com.wety.demo.module.user.vo.RoleUserInfoVO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.util.CollectionUtils;
@@ -25,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -56,6 +59,12 @@ public class RoleUserService {
 
     @Autowired(required = false)
     private PermissionService permissionService;
+
+    @Autowired(required = false)
+    private RolePermissionBoundarySupport boundarySupport;
+
+    @Autowired(required = false)
+    private DataScopeChecker dataScopeChecker;
 
     /**
      * 分页查询拥有指定角色的未删除用户列表。
@@ -109,7 +118,8 @@ public class RoleUserService {
             RoleUserInfoVO vo = new RoleUserInfoVO(linkEntity);
             AccountEntity accountEntity = accountMap.get(linkEntity.getAccountCode());
             if (accountEntity != null) {
-                vo.setAccountName(accountEntity.getLoginName());
+                vo.setAccountName(accountEntity.getUserName());
+                vo.setLoginName(accountEntity.getLoginName());
             }
             vo.setRoleName(roleName);
             return vo;
@@ -117,7 +127,7 @@ public class RoleUserService {
     }
 
     /**
-     * 为角色批量添加未删除的关联用户。
+     * 为角色批量添加未删除的关联用户（校验目标角色权限边界与目标用户数据归属，防止非超管提权）。
      *
      * @param roleUserAddDTO 添加角色用户参数
      */
@@ -125,13 +135,39 @@ public class RoleUserService {
     public void addRoleUser(RoleUserAddDTO roleUserAddDTO) {
         String roleCode = roleUserAddDTO.getRoleCode();
         Optional<RoleEntity> roleOptional = roleEntityRepository.findByCodeAndDeleted(roleCode, GlobalConst.NOT);
-        roleOptional.orElseThrow(() -> new CustomException("角色不存在"));
+        RoleEntity roleEntity = roleOptional.orElseThrow(() -> new CustomException("角色不存在"));
+
+        AccountEntity operator = null;
+        if (boundarySupport != null) {
+            operator = boundarySupport.requireOperator();
+            boundarySupport.assertRoleManageable(operator, roleEntity);
+        }
 
         List<String> accountCodes = roleUserAddDTO.getAccountCodes();
         if (CollectionUtils.isEmpty(accountCodes)) {
             return;
         }
-        List<AccountEntity> validAccounts = accountEntityRepository.findAllByCodeInAndDeleted(accountCodes, GlobalConst.NOT);
+        Set<String> uniqueCodes = new LinkedHashSet<>();
+        for (String code : accountCodes) {
+            if (StringUtils.isNotBlank(code)) {
+                uniqueCodes.add(code.trim());
+            }
+        }
+        if (uniqueCodes.isEmpty()) {
+            return;
+        }
+
+        List<AccountEntity> validAccounts = accountEntityRepository.findAllByCodeInAndDeleted(uniqueCodes, GlobalConst.NOT);
+        if (validAccounts.size() != uniqueCodes.size()) {
+            throw new CustomException("存在无效或已删除的用户");
+        }
+
+        if (boundarySupport != null && operator != null && !boundarySupport.isSuperAdmin(operator)) {
+            for (AccountEntity target : validAccounts) {
+                assertTargetUserOperable(operator, target);
+            }
+        }
+
         for (AccountEntity account : validAccounts) {
             if (accountRoleLinkEntityRepository.existsByRoleCodeAndAccountCode(roleCode, account.getCode())) {
                 continue;
@@ -147,16 +183,38 @@ public class RoleUserService {
     }
 
     /**
-     * 解除角色与用户的关联关系。
+     * 解除角色与用户的关联关系（非超管校验角色边界与目标用户归属）。
      *
      * @param roleUserDeleteDTO 删除角色用户参数
      */
     @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRED)
     public void deleteRoleUser(RoleUserDeleteDTO roleUserDeleteDTO) {
+        if (boundarySupport != null) {
+            AccountEntity operator = boundarySupport.requireOperator();
+            RoleEntity roleEntity = roleEntityRepository.findByCodeAndDeleted(roleUserDeleteDTO.getRoleCode(), GlobalConst.NOT)
+                    .orElseThrow(() -> new CustomException("角色不存在或已删除"));
+            boundarySupport.assertRoleManageable(operator, roleEntity);
+            if (!boundarySupport.isSuperAdmin(operator)) {
+                AccountEntity target = accountEntityRepository
+                        .findByCodeAndDeleted(roleUserDeleteDTO.getAccountCode(), GlobalConst.NOT)
+                        .orElseThrow(() -> new CustomException("用户不存在或已删除"));
+                assertTargetUserOperable(operator, target);
+            }
+        }
+
         accountRoleLinkEntityRepository.deleteByRoleCodeAndAccountCode(
                 roleUserDeleteDTO.getRoleCode(), roleUserDeleteDTO.getAccountCode());
         if (permissionService != null) {
             permissionService.evictAccountPermission(roleUserDeleteDTO.getAccountCode());
+        }
+    }
+
+    private void assertTargetUserOperable(AccountEntity operator, AccountEntity target) {
+        if (boundarySupport.isSuperAdmin(target)) {
+            throw new CustomException("无权变更超级管理员账号的角色");
+        }
+        if (dataScopeChecker != null) {
+            dataScopeChecker.assertAccessible(target.getPrimaryDeptCode(), target.getCode());
         }
     }
 }

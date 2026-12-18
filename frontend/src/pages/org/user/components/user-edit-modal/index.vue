@@ -23,6 +23,7 @@ const isUpdate = ref(false)
 const isTargetSuperAdmin = ref(false)
 const formRef = ref<FormInstance>()
 const appStore = useAppStore()
+const userStore = useUserStore()
 const passwordMinLength = computed(() => appStore.publicConfig.passwordMinLength || 6)
 const passwordRules = computed(() => [
   { required: true, message: '请输入初始密码' },
@@ -60,13 +61,30 @@ const formData = reactive<{
 
 const title = computed(() => (isUpdate.value ? '修改用户' : '新增用户'))
 
+const allowedDeptSet = computed(() => new Set(userStore.userInfo?.allowedDeptCodes || []))
+const restrictDeptTree = computed(() => !userStore.isSuperAdmin && !userStore.userInfo?.allDataScope)
+
+function findFirstEnabledDeptCode(nodes: DeptTreeVO[]): string {
+  for (const node of nodes || []) {
+    const isEnabled = node.status !== 0 && (!restrictDeptTree.value || allowedDeptSet.value.has(node.code))
+    if (isEnabled)
+      return node.code
+    if (node.children?.length) {
+      const childFound = findFirstEnabledDeptCode(node.children)
+      if (childFound)
+        return childFound
+    }
+  }
+  return ''
+}
+
 const deptTreeSelectData = computed(() => {
   function mapNode(nodes: DeptTreeVO[]): any[] {
     return (nodes || []).map(node => ({
       title: node.name,
       value: node.code,
       key: node.code,
-      disabled: node.status === 0,
+      disabled: node.status === 0 || (restrictDeptTree.value && !allowedDeptSet.value.has(node.code)),
       children: node.children?.length ? mapNode(node.children) : undefined,
     }))
   }
@@ -115,7 +133,10 @@ async function open(options: OpenOptions = {}) {
     formData.password = ''
     formData.email = ''
     formData.phoneNumber = ''
-    formData.primaryDeptCode = options.defaultDeptCode || deptTreeRaw.value[0]?.code || ''
+    const preferredDept = options.defaultDeptCode && (!restrictDeptTree.value || allowedDeptSet.value.has(options.defaultDeptCode))
+      ? options.defaultDeptCode
+      : ''
+    formData.primaryDeptCode = preferredDept || findFirstEnabledDeptCode(deptTreeRaw.value) || ''
     formData.positionCodes = []
     formData.roleCodes = []
     formData.disabled = 0
@@ -137,6 +158,9 @@ async function handleOk() {
         roleCodes: formData.roleCodes,
       }
       await updateUser(payload)
+      if (formData.code === String(userStore.userInfo?.id ?? '')) {
+        await userStore.refreshAuthPermissions().catch(() => {})
+      }
       message.success('用户修改成功')
     }
     else {

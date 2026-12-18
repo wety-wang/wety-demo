@@ -128,6 +128,7 @@ export interface RoleUserInfoVO {
   roleName?: string
   accountCode: string
   accountName?: string
+  loginName?: string
 }
 
 /**
@@ -214,10 +215,10 @@ export async function listRoleUserPageable(params: RoleUserPageQuery) {
 }
 
 /**
- * 查询全部未删除用户（下拉/选择用）
+ * 查询全部未删除用户（下拉/选择用，传入 roleCode 时排除已绑定该角色的用户）
  */
-export async function listAllUser() {
-  return useGet<CodeNameDTO[]>('/bac/org/role/listAllUser')
+export async function listAllUser(roleCode?: string) {
+  return useGet<CodeNameDTO[]>('/bac/org/role/listAllUser', roleCode ? { roleCode } : undefined)
 }
 
 /**

@@ -5,6 +5,7 @@ import { queryRolePermission, updateRolePermission } from '~@/api/org/role'
 
 const emit = defineEmits<(e: 'ok') => void>()
 const { hasAccess } = useAccess()
+const userStore = useUserStore()
 
 const visible = ref(false)
 const loading = ref(false)
@@ -23,12 +24,17 @@ function transformToTree(list: PermissionHolder[]): any[] {
 
 async function open(code: string) {
   roleCode.value = code
+  treeData.value = []
+  checkedKeys.value = []
   visible.value = true
   loading.value = true
   try {
     const data = await queryRolePermission({ code })
     treeData.value = transformToTree(data?.hierarchicalList || [])
     checkedKeys.value = (data?.codes || []) as string[]
+  }
+  catch {
+    visible.value = false
   }
   finally {
     loading.value = false
@@ -46,6 +52,9 @@ async function handleOk() {
       roleCode: roleCode.value,
       permissionCodeList: checkedKeys.value,
     })
+    if (userStore.userInfo?.roleCodes?.includes(roleCode.value)) {
+      await userStore.refreshAuthPermissions().catch(() => {})
+    }
     message.success('菜单权限修改成功')
     close()
     emit('ok')

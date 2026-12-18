@@ -8,7 +8,7 @@ import {
   deleteFileResource,
   downloadFileResource,
   listFilePageable,
-  uploadResourceFile,
+  uploadFileManageResource,
 } from '~@/api/system/file'
 import CopyableText from '~@/components/copyable-text/index.vue'
 import FileUploadButton from '~@/components/file-upload-button/index.vue'
@@ -137,7 +137,7 @@ function buildRowActions(record: GeneralResourceVO | Record<string, any>): Table
       }"
     >
       <template #table-extra>
-        <FileUploadButton :upload-api="uploadResourceFile" @success="() => superRef?.initQuery()" />
+        <FileUploadButton access="103-04-03" :upload-api="uploadFileManageResource" @success="() => superRef?.initQuery()" />
       </template>
 
       <template #bodyCell="{ column, record }">

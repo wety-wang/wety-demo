@@ -312,7 +312,7 @@ class OrgUserServiceTest {
     }
 
     @Test
-    void update_shouldRejectSelfRoleTamperingAndPreserveSecondaryDeptsOnPromote() {
+    void update_shouldAllowSafeSelfRoleUpdateRejectEscalationAndPreserveSecondaryDeptsOnPromote() {
         AccountEntity self = buildAccount("acc-self", "dept-a", GlobalConst.NOT, AccountTypeConst.NORMAL);
         AppThreadLocal.getInstance().putCurrentAccount(self);
 
@@ -320,19 +320,36 @@ class OrgUserServiceTest {
         deptB.setCode("dept-b");
         when(accountEntityRepository.findByCodeAndDeleted("acc-self", GlobalConst.NOT)).thenReturn(Optional.of(self));
         when(deptEntityRepository.findByCodeAndDeleted("dept-b", GlobalConst.NOT)).thenReturn(Optional.of(deptB));
+
+        RoleEntity selfRole = buildRole("r-normal", "普通角色", DataScopeEnum.DEPT.getCode());
+        RoleEntity adminRole = buildRole("r-admin", "系统角色", DataScopeEnum.ALL.getCode());
         when(accountRoleLinkEntityRepository.findDistinctRoleCodesByAccountCode("acc-self"))
                 .thenReturn(Collections.singletonList("r-normal"));
+        when(roleEntityRepository.findByCodeInAndDeleted(Collections.singletonList("r-normal"), GlobalConst.NOT))
+                .thenReturn(Collections.singletonList(selfRole));
+        when(rolePermissionLinkEntityRepository.findPermissionCodesByRoleCodeIn(Collections.singletonList("r-normal")))
+                .thenReturn(Collections.singletonList("101-03-03"));
+        when(roleEntityRepository.findByCodeInAndDeleted(Set.of("r-normal", "r-admin"), GlobalConst.NOT))
+                .thenReturn(Arrays.asList(selfRole, adminRole));
+        when(rolePermissionLinkEntityRepository.findPermissionCodesByRoleCode("r-normal"))
+                .thenReturn(Collections.singletonList("101-03-03"));
+        when(rolePermissionLinkEntityRepository.findPermissionCodesByRoleCode("r-admin"))
+                .thenReturn(Arrays.asList("101-03-03", "101-04-06"));
 
-        OrgUserUpdateDTO tamperDto = new OrgUserUpdateDTO();
-        tamperDto.setCode("acc-self");
-        tamperDto.setUserName("Self");
-        tamperDto.setPrimaryDeptCode("dept-b");
-        tamperDto.setRoleCodes(Arrays.asList("r-normal", "r-admin"));
+        // 给自己分配超出自身权限的高权角色时仍应被拦截
+        OrgUserUpdateDTO escalationDto = new OrgUserUpdateDTO();
+        escalationDto.setCode("acc-self");
+        escalationDto.setUserName("Self");
+        escalationDto.setPrimaryDeptCode("dept-b");
+        escalationDto.setRoleCodes(Arrays.asList("r-normal", "r-admin"));
 
-        CustomException ex = assertThrows(CustomException.class, () -> orgUserService.update(tamperDto));
-        assertTrue(ex.getMessage().contains("角色"));
+        CustomException ex = assertThrows(CustomException.class, () -> orgUserService.update(escalationDto));
+        assertTrue(ex.getMessage().contains("无权分配"));
 
-        // 不传 roleCodes 修改自己基础信息并切换主部门到兼职部门 dept-b：应放行且保留 leaderFlag 并仅删除旧主部门
+        // 给自己分配合法角色并切换主部门到兼职部门 dept-b：应放行且保留 leaderFlag 并仅删除旧主部门
+        when(roleEntityRepository.findByCodeInAndDeleted(Set.of("r-normal"), GlobalConst.NOT))
+                .thenReturn(Collections.singletonList(selfRole));
+
         AccountDeptLinkEntity oldPrimary = new AccountDeptLinkEntity();
         oldPrimary.setAccountCode("acc-self");
         oldPrimary.setDeptCode("dept-a");
@@ -358,6 +375,7 @@ class OrgUserServiceTest {
         safeDto.setCode("acc-self");
         safeDto.setUserName("SelfUpdated");
         safeDto.setPrimaryDeptCode("dept-b");
+        safeDto.setRoleCodes(Collections.singletonList("r-normal"));
 
         orgUserService.update(safeDto);
 
@@ -365,7 +383,8 @@ class OrgUserServiceTest {
         assertEquals(GlobalConst.YESI, secondary.getLeaderFlag());
         verify(accountDeptLinkEntityRepository).deleteAll(Collections.singletonList(oldPrimary));
         verify(accountDeptLinkEntityRepository).save(secondary);
-        verify(accountRoleLinkEntityRepository, never()).deleteByAccountCode("acc-self");
+        verify(accountRoleLinkEntityRepository).deleteByAccountCode("acc-self");
+        verify(accountRoleLinkEntityRepository).saveAll(any());
     }
 
     @Test

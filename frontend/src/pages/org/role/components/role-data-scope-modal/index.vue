@@ -8,6 +8,7 @@ import { collectTreeKeys, mapTree } from '~@/utils/tree'
 
 const emit = defineEmits<(e: 'ok') => void>()
 const { hasAccess } = useAccess()
+const userStore = useUserStore()
 
 const visible = ref(false)
 const loading = ref(false)
@@ -25,19 +26,39 @@ const expandAllFlag = ref(true)
 const checkAllFlag = ref(false)
 const linkParentChild = ref(false)
 
+const assignableDataScopeOptions = computed(() => {
+  if (userStore.isSuperAdmin || userStore.userInfo?.allDataScope)
+    return DATA_SCOPE_OPTIONS
+  const allowed = userStore.userInfo?.assignableDataScopes
+  if (!allowed?.length)
+    return DATA_SCOPE_OPTIONS.filter(item => item.value === 5)
+  return DATA_SCOPE_OPTIONS.filter(item => allowed.includes(item.value))
+})
+
+const allowedDeptSet = computed(() => new Set(userStore.userInfo?.allowedDeptCodes || []))
+const restrictDeptTree = computed(() => !userStore.isSuperAdmin && !userStore.userInfo?.allDataScope)
+
 function collectAllKeys(nodes: DeptTreeVO[]): string[] {
   return collectTreeKeys(nodes, node => node.code).map(String)
+}
+
+function collectCheckableKeys(nodes: DeptTreeVO[]): string[] {
+  return collectTreeKeys(nodes, node => node.code)
+    .map(String)
+    .filter(code => !restrictDeptTree.value || allowedDeptSet.value.has(code))
 }
 
 function toAntTreeData(nodes: DeptTreeVO[]): any[] {
   return mapTree(nodes, node => ({
     key: node.code,
     title: node.name,
+    disabled: restrictDeptTree.value && !allowedDeptSet.value.has(node.code),
   }))
 }
 
 const deptTreeData = computed(() => toAntTreeData(deptTreeRaw.value))
 const allDeptKeys = computed(() => collectAllKeys(deptTreeRaw.value))
+const checkableDeptKeys = computed(() => collectCheckableKeys(deptTreeRaw.value))
 
 // 兼容 checkStrictly 模式与非严格模式的 checkedKeys 绑定格式
 const treeCheckedKeys = computed(() => {
@@ -57,7 +78,7 @@ function handleTreeCheck(keys: any) {
   else if (keys && Array.isArray(keys.checked)) {
     checkedDeptCodes.value = keys.checked.map(String)
   }
-  checkAllFlag.value = allDeptKeys.value.length > 0 && checkedDeptCodes.value.length === allDeptKeys.value.length
+  checkAllFlag.value = checkableDeptKeys.value.length > 0 && checkedDeptCodes.value.length === checkableDeptKeys.value.length
 }
 
 function handleExpandAllChange(e: any) {
@@ -69,12 +90,15 @@ function handleExpandAllChange(e: any) {
 function handleCheckAllChange(e: any) {
   const checked = !!e?.target?.checked
   checkAllFlag.value = checked
-  checkedDeptCodes.value = checked ? [...allDeptKeys.value] : []
+  checkedDeptCodes.value = checked ? [...checkableDeptKeys.value] : []
 }
 
 async function open(record: RoleInfoVO) {
   roleCode.value = record.code
   roleName.value = record.name
+  deptTreeRaw.value = []
+  checkedDeptCodes.value = []
+  dataScope.value = record.dataScope ?? 5
   visible.value = true
   loading.value = true
   try {
@@ -87,7 +111,10 @@ async function open(record: RoleInfoVO) {
     checkedDeptCodes.value = [...(scopeRes?.deptCodes || [])]
     expandedKeys.value = [...allDeptKeys.value]
     expandAllFlag.value = true
-    checkAllFlag.value = allDeptKeys.value.length > 0 && checkedDeptCodes.value.length === allDeptKeys.value.length
+    checkAllFlag.value = checkableDeptKeys.value.length > 0 && checkedDeptCodes.value.length === checkableDeptKeys.value.length
+  }
+  catch {
+    visible.value = false
   }
   finally {
     loading.value = false
@@ -110,6 +137,9 @@ async function handleOk() {
       dataScope: dataScope.value,
       deptCodes: dataScope.value === 2 ? checkedDeptCodes.value : [],
     })
+    if (userStore.userInfo?.roleCodes?.includes(roleCode.value)) {
+      await userStore.refreshAuthPermissions().catch(() => {})
+    }
     message.success('数据权限修改成功')
     close()
     emit('ok')
@@ -144,7 +174,7 @@ defineExpose({ open })
         <a-form-item label="权限范围">
           <a-select
             v-model:value="dataScope"
-            :options="DATA_SCOPE_OPTIONS.map(item => ({ label: item.label, value: item.value }))"
+            :options="assignableDataScopeOptions.map(item => ({ label: item.label, value: item.value }))"
             placeholder="请选择数据权限范围"
           />
         </a-form-item>

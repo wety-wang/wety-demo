@@ -21,6 +21,9 @@ public class RoleUserInfoVO {
     @Schema(description = "用户姓名")
     private String accountName;
 
+    @Schema(description = "用户登录名")
+    private String loginName;
+
     public RoleUserInfoVO(AccountRoleLinkEntity linkEntity) {
         this.roleCode = linkEntity.getRoleCode();
         this.accountCode = linkEntity.getAccountCode();
@@ -56,6 +59,14 @@ public class RoleUserInfoVO {
 
     public void setAccountName(String accountName) {
         this.accountName = accountName;
+    }
+
+    public String getLoginName() {
+        return loginName;
+    }
+
+    public void setLoginName(String loginName) {
+        this.loginName = loginName;
     }
 
     @Override

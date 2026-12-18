@@ -8,7 +8,10 @@ import com.wety.demo.common.entity.RoleEntityRepository;
 import com.wety.demo.common.entity.RolePermissionLinkEntityRepository;
 import com.wety.demo.common.exception.CustomException;
 import com.wety.demo.core.config.CacheConfiguration;
+import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.user.constant.AccountTypeConst;
+import com.wety.demo.module.user.support.RolePermissionBoundarySupport;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -23,6 +26,8 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -105,5 +110,32 @@ class PermissionServiceTest {
 
         permissionService.listAccountPermission(normalUser);
         verify(roleService, times(2)).listAllRoleCode("acc-normal");
+    }
+
+    @AfterEach
+    void tearDown() {
+        AppThreadLocal.getInstance().removeBinding();
+    }
+
+    @Test
+    void saveRolePermissions_shouldRejectPrivilegeEscalationWhenBoundaryConfigured() {
+        RolePermissionBoundarySupport boundary = mock(RolePermissionBoundarySupport.class);
+        ReflectionTestUtils.setField(permissionService, "boundarySupport", boundary);
+
+        AccountEntity operator = new AccountEntity();
+        operator.setCode("acc-op");
+        operator.setType(AccountTypeConst.NORMAL);
+        operator.setSuperAdmin(GlobalConst.NOT);
+
+        RoleEntity role = new RoleEntity();
+        role.setCode("r-1");
+        when(roleEntityRepository.findByCodeAndDeleted("r-1", GlobalConst.NOT)).thenReturn(Optional.of(role));
+        when(boundary.requireOperator()).thenReturn(operator);
+        doThrow(new CustomException("无权操作超出自身功能权限的角色: r-1"))
+                .when(boundary).assertRoleManageable(operator, role);
+
+        assertThrows(CustomException.class,
+                () -> permissionService.saveRolePermissions("r-1", List.of("101-03-02")));
+        verify(rolePermissionLinkEntityRepository, never()).deleteByRoleCode(any());
     }
 }

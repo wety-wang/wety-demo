@@ -3,6 +3,7 @@ package com.wety.demo.module.user.service;
 import com.wety.demo.common.constant.GlobalConst;
 import com.wety.demo.common.entity.AccountEntity;
 import com.wety.demo.common.entity.AccountRoleLinkEntityRepository;
+import com.wety.demo.common.entity.RoleEntity;
 import com.wety.demo.common.entity.RoleEntityRepository;
 import com.wety.demo.common.entity.RolePermissionLinkEntity;
 import com.wety.demo.common.entity.RolePermissionLinkEntityRepository;
@@ -12,6 +13,8 @@ import com.wety.demo.core.authorization.PermissionCache;
 import com.wety.demo.core.config.CacheConfiguration;
 import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.user.constant.AccountTypeConst;
+import com.wety.demo.module.user.support.RolePermissionBoundarySupport;
+import com.wety.demo.module.user.vo.RolePermissionVO;
 import jakarta.annotation.Resource;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,6 +50,42 @@ public class PermissionService {
 
     @Autowired(required = false)
     private CacheManager cacheManager;
+
+    @Autowired(required = false)
+    private RolePermissionBoundarySupport boundarySupport;
+
+    /**
+     * 查询角色菜单权限树及已勾选叶子编码（非超管校验目标角色边界并裁剪为自身拥有的权限树）。
+     *
+     * @param roleCode 角色业务编码
+     * @return 角色菜单权限信息
+     */
+    public RolePermissionVO queryRolePermission(String roleCode) {
+        if (StringUtils.isBlank(roleCode)) {
+            throw new CustomException("角色编码不能为空");
+        }
+        String trimmedRoleCode = roleCode.trim();
+        RoleEntity roleEntity = roleEntityRepository.findByCodeAndDeleted(trimmedRoleCode, GlobalConst.NOT)
+                .orElseThrow(() -> new CustomException("角色不存在或已删除"));
+
+        AccountEntity operator = null;
+        if (boundarySupport != null) {
+            operator = boundarySupport.requireOperator();
+            boundarySupport.assertRoleManageable(operator, roleEntity);
+        }
+
+        List<String> codes = listLeafPermissionCode(trimmedRoleCode);
+        List<PermissionHolder> hierarchicalList = PermissionCache.getPermissionHierarchicalList();
+        if (boundarySupport != null && operator != null) {
+            codes = boundarySupport.filterLeafCodes(operator, codes);
+            hierarchicalList = boundarySupport.filterPermissionTree(operator, hierarchicalList);
+        }
+
+        RolePermissionVO rolePermissionVO = new RolePermissionVO();
+        rolePermissionVO.setCodes(codes);
+        rolePermissionVO.setHierarchicalList(hierarchicalList);
+        return rolePermissionVO;
+    }
 
     /**
      * 查询指定账户拥有的全部权限叶子的集合
@@ -87,8 +126,14 @@ public class PermissionService {
             throw new CustomException("角色编码不能为空");
         }
         String trimmedRoleCode = roleCode.trim();
-        roleEntityRepository.findByCodeAndDeleted(trimmedRoleCode, GlobalConst.NOT)
+        RoleEntity roleEntity = roleEntityRepository.findByCodeAndDeleted(trimmedRoleCode, GlobalConst.NOT)
                 .orElseThrow(() -> new CustomException("角色不存在或已删除"));
+
+        AccountEntity operator = null;
+        if (boundarySupport != null) {
+            operator = boundarySupport.requireOperator();
+            boundarySupport.assertRoleManageable(operator, roleEntity);
+        }
 
         List<String> safeList = permissionCodeList == null ? Collections.emptyList() : permissionCodeList;
         Set<String> containingParentSet = new HashSet<>();
@@ -99,6 +144,9 @@ public class PermissionService {
             String trimmedCode = code.trim();
             containingParentSet.add(trimmedCode);
             addParentCodes(trimmedCode, containingParentSet);
+        }
+        if (boundarySupport != null && operator != null) {
+            boundarySupport.assertAssignablePermissions(operator, containingParentSet);
         }
         rolePermissionLinkEntityRepository.deleteByRoleCode(trimmedRoleCode);
         rolePermissionLinkEntityRepository.flush();

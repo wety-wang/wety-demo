@@ -5,11 +5,26 @@ import { message } from 'ant-design-vue'
 import { addRole, DATA_SCOPE_OPTIONS, updateRole } from '~@/api/org/role'
 
 const emit = defineEmits<(e: 'ok') => void>()
+const userStore = useUserStore()
 
 const visible = ref(false)
 const confirmLoading = ref(false)
 const isUpdate = ref(false)
 const formRef = ref<FormInstance>()
+
+const assignableDataScopeOptions = computed(() => {
+  if (userStore.isSuperAdmin || userStore.userInfo?.allDataScope)
+    return DATA_SCOPE_OPTIONS
+  const allowed = userStore.userInfo?.assignableDataScopes
+  if (!allowed?.length)
+    return DATA_SCOPE_OPTIONS.filter(item => item.value === 5)
+  return DATA_SCOPE_OPTIONS.filter(item => allowed.includes(item.value))
+})
+
+const defaultDataScope = computed(() => {
+  const options = assignableDataScopeOptions.value
+  return options.some(item => item.value === 5) ? 5 : (options[0]?.value ?? 5)
+})
 
 const formData = reactive<{ code?: string, name: string, dataScope: number }>({
   code: undefined,
@@ -29,7 +44,7 @@ function open(record?: RoleInfoVO) {
     isUpdate.value = false
     formData.code = undefined
     formData.name = ''
-    formData.dataScope = 5
+    formData.dataScope = defaultDataScope.value
   }
   visible.value = true
 }
@@ -99,7 +114,7 @@ defineExpose({ open })
       <a-form-item v-if="!isUpdate" label="数据权限范围" name="dataScope">
         <a-select
           v-model:value="formData.dataScope"
-          :options="DATA_SCOPE_OPTIONS.map(item => ({ label: item.label, value: item.value }))"
+          :options="assignableDataScopeOptions.map(item => ({ label: item.label, value: item.value }))"
           placeholder="请选择初始数据权限范围"
         />
       </a-form-item>

@@ -17,7 +17,9 @@ import com.wety.demo.common.response.PageResult;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 系统文件资源管理接口。
@@ -62,5 +64,22 @@ public class FileManageController {
     public String delete(@Valid @RequestBody UniversalCodeDTO codeDTO) {
         generalResourceService.deleteResource(codeDTO.getCode());
         return GlobalConst.SUCCESS;
+    }
+
+    /**
+     * 文件管理专用上传接口（受菜单按钮权限控制）。
+     *
+     * @param file 上传文件
+     * @return 资源信息 VO
+     */
+    @PostMapping(value = "/upload")
+    @Operation(summary = "文件管理上传文件")
+    @Permission(code = "103-04-03", parentCode = "103-04-00", name = "上传文件", leafNode = GlobalConst.YES, order = 3)
+    @OperationLog(
+            operationType = OperationType.CREATE,
+            descriptionTemplate = "'文件管理上传文件'"
+    )
+    public GeneralResourceVO upload(@RequestPart("file") MultipartFile file) {
+        return generalResourceService.upload(file);
     }
 }

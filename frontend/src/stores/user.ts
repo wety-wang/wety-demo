@@ -24,7 +24,11 @@ export const useUserStore = defineStore('user', () => {
     primaryDeptCode?: string
     primaryDeptName?: string
     roleNames?: string
+    roleCodes?: string[]
     roles?: (string | number)[]
+    allDataScope?: boolean
+    assignableDataScopes?: number[]
+    allowedDeptCodes?: string[]
   }>()
   const token = useAuthorization()
   const avatar = computed(() => userInfo.value?.avatar)
@@ -106,8 +110,28 @@ export const useUserStore = defineStore('user', () => {
       primaryDeptCode: data?.primaryDeptCode,
       primaryDeptName: data?.primaryDeptName,
       roleNames: data?.roleNames,
+      roleCodes: data?.roleCodes ?? [],
       roles: data?.permissionCodes ?? data?.roleCodes ?? [],
+      allDataScope: data?.allDataScope,
+      assignableDataScopes: data?.assignableDataScopes ?? [],
+      allowedDeptCodes: data?.allowedDeptCodes ?? [],
     }
+  }
+
+  /**
+   * 权限或角色变更后重新拉取当前账号信息并重建动态路由与侧边栏菜单
+   */
+  const refreshAuthPermissions = async () => {
+    await getUserInfo()
+    const dynamicRootName = routerData.value?.name
+    if (dynamicRootName && router.hasRoute(dynamicRootName)) {
+      router.removeRoute(dynamicRootName)
+    }
+    else if (rootRoute.name && router.hasRoute(rootRoute.name)) {
+      router.removeRoute(rootRoute.name)
+    }
+    const currentRoute = await generateDynamicRoutes()
+    router.addRoute(currentRoute)
   }
 
   /**
@@ -149,6 +173,7 @@ export const useUserStore = defineStore('user', () => {
     roles,
     isSuperAdmin,
     getUserInfo,
+    refreshAuthPermissions,
     resetAuthState,
     logout,
     routerData,
