@@ -38,11 +38,9 @@ public class PermissionListHierarchyScanner {
         // 不进行Tree结构化扫描处理
         Map<String, PermissionHolder> permissionCodePermissionMap = extractPermissions(clazzList);
         PermissionCache.setPermissionCodePermissionMap(permissionCodePermissionMap);
-        log.info("所有权限:\n{}", permissionCodePermissionMap);
 
         // Tree结构化的
         Map<String, PermissionHolder> permissionMapOfHierarchical = applyPermissionHierarchyAsNewMap(permissionCodePermissionMap);
-        log.info("顶层权限:\n{}", permissionCodePermissionMap);
         List<PermissionHolder> permissionHierarchicalList = new ArrayList<>(permissionMapOfHierarchical.values());
         PermissionCache.setPermissionHierarchicalList(permissionHierarchicalList);
 

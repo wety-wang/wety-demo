@@ -2,24 +2,31 @@ package com.wety.demo.module.user.service;
 
 import com.wety.demo.common.constant.GlobalConst;
 import com.wety.demo.common.entity.AccountEntity;
+import com.wety.demo.common.entity.AccountRoleLinkEntityRepository;
 import com.wety.demo.common.entity.RoleEntityRepository;
 import com.wety.demo.common.entity.RolePermissionLinkEntity;
 import com.wety.demo.common.entity.RolePermissionLinkEntityRepository;
 import com.wety.demo.common.exception.CustomException;
 import com.wety.demo.core.annotation.PermissionHolder;
 import com.wety.demo.core.authorization.PermissionCache;
+import com.wety.demo.core.config.CacheConfiguration;
 import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.user.constant.AccountTypeConst;
+import jakarta.annotation.Resource;
 import org.apache.commons.lang3.StringUtils;
-import org.springframework.util.CollectionUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.CollectionUtils;
 
-import jakarta.annotation.Resource;
 import java.util.*;
 
 /**
+ * 权限查询、角色授权持久化与权限缓存管理服务。
+ *
  * @author wety
  */
 @Service
@@ -34,6 +41,12 @@ public class PermissionService {
 
     @Resource
     private RoleService roleService;
+
+    @Autowired(required = false)
+    private AccountRoleLinkEntityRepository accountRoleLinkEntityRepository;
+
+    @Autowired(required = false)
+    private CacheManager cacheManager;
 
     /**
      * 查询指定账户拥有的全部权限叶子的集合
@@ -95,6 +108,7 @@ public class PermissionService {
             rolePermissionLinkEntity.setPermissionCode(permissionCode);
             rolePermissionLinkEntityRepository.save(rolePermissionLinkEntity);
         }
+        evictAccountPermissionsByRoleCode(trimmedRoleCode);
     }
 
     /**
@@ -125,13 +139,14 @@ public class PermissionService {
     }
 
     /**
-     * 查询指定账号拥有的全部权限编码。
+     * 查询指定账号拥有的全部权限编码（普通账号优先命中 {@code accountPermission} 缓存）。
      *
      * <p>内置超级管理员（superAdmin == 1）或兼容存量 admin 类型账号默认拥有全部权限。</p>
      *
      * @param accountEntity 账号实体
      * @return 权限编码列表
      */
+    @SuppressWarnings("unchecked")
     public List<String> listAccountPermission(AccountEntity accountEntity) {
         if (accountEntity == null) {
             return Collections.emptyList();
@@ -141,11 +156,82 @@ public class PermissionService {
             return new ArrayList<>(PermissionCache.getPermissionCodePermissionMap().keySet());
         }
 
-        List<String> roleCodes = roleService.listAllRoleCode(accountEntity.getCode());
-        if (CollectionUtils.isEmpty(roleCodes)) {
-            return Collections.emptyList();
+        String accountCode = accountEntity.getCode();
+        Cache permissionCache = getPermissionCache();
+        if (permissionCache != null && StringUtils.isNotBlank(accountCode)) {
+            List<String> cached = permissionCache.get(accountCode, List.class);
+            if (cached != null) {
+                return cached;
+            }
         }
-        return rolePermissionLinkEntityRepository.findPermissionCodesByRoleCodeIn(roleCodes);
+
+        List<String> roleCodes = roleService.listAllRoleCode(accountCode);
+        List<String> permissionCodes;
+        if (CollectionUtils.isEmpty(roleCodes)) {
+            permissionCodes = Collections.emptyList();
+        } else {
+            List<String> rawCodes = rolePermissionLinkEntityRepository.findPermissionCodesByRoleCodeIn(roleCodes);
+            permissionCodes = CollectionUtils.isEmpty(rawCodes)
+                    ? Collections.emptyList()
+                    : new ArrayList<>(new LinkedHashSet<>(rawCodes));
+        }
+
+        if (permissionCache != null && StringUtils.isNotBlank(accountCode)) {
+            permissionCache.put(accountCode, new ArrayList<>(permissionCodes));
+        }
+        return permissionCodes;
+    }
+
+    /**
+     * 淘汰指定账号的权限缓存。
+     *
+     * @param accountCode 账号业务编码
+     */
+    public void evictAccountPermission(String accountCode) {
+        if (StringUtils.isBlank(accountCode)) {
+            return;
+        }
+        Cache permissionCache = getPermissionCache();
+        if (permissionCache != null) {
+            permissionCache.evict(accountCode.trim());
+        }
+    }
+
+    /**
+     * 批量淘汰多个账号的权限缓存。
+     *
+     * @param accountCodes 账号业务编码集合
+     */
+    public void evictAccountPermissions(Collection<String> accountCodes) {
+        if (CollectionUtils.isEmpty(accountCodes)) {
+            return;
+        }
+        Cache permissionCache = getPermissionCache();
+        if (permissionCache == null) {
+            return;
+        }
+        for (String accountCode : accountCodes) {
+            if (StringUtils.isNotBlank(accountCode)) {
+                permissionCache.evict(accountCode.trim());
+            }
+        }
+    }
+
+    /**
+     * 按角色编码淘汰其名下所有关联账号的权限缓存。
+     *
+     * @param roleCode 角色业务编码
+     */
+    public void evictAccountPermissionsByRoleCode(String roleCode) {
+        if (StringUtils.isBlank(roleCode) || accountRoleLinkEntityRepository == null) {
+            return;
+        }
+        List<String> accountCodes = accountRoleLinkEntityRepository.findDistinctAccountCodesByRoleCode(roleCode.trim());
+        evictAccountPermissions(accountCodes);
+    }
+
+    private Cache getPermissionCache() {
+        return cacheManager != null ? cacheManager.getCache(CacheConfiguration.CACHE_ACCOUNT_PERMISSION) : null;
     }
 
 }

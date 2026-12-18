@@ -3,6 +3,7 @@ package com.wety.demo.common.entity;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.SQLRestriction;
 import java.io.Serializable;
 import java.util.Date;
 
@@ -11,6 +12,7 @@ import java.util.Date;
  */
 @Entity
 @Table(name = "general_resource")
+@SQLRestriction("deleted = 0")
 @Schema(description = "文件资源表，用于统一记录系统中的资源，例如上传的图片")
 public class GeneralResourceEntity implements Serializable {
 

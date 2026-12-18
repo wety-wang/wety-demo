@@ -21,12 +21,17 @@ import com.wety.demo.module.common.dto.LoginDTO;
 import com.wety.demo.module.common.dto.UpdateProfileDTO;
 import com.wety.demo.module.common.vo.AccountVo;
 import com.wety.demo.module.common.vo.CaptchaVO;
+import com.wety.demo.module.notice.service.NoticeSseBroker;
 import com.wety.demo.module.system.service.SysConfigService;
 import com.wety.demo.module.user.service.UserService;
+import com.wety.demo.module.user.support.AuthenticationCheckerImpl;
 import com.wety.demo.module.user.vo.AccountDetailVO;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.apache.commons.lang3.StringUtils;
@@ -44,6 +49,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.io.ByteArrayOutputStream;
 import java.util.Base64;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -69,6 +75,9 @@ public class LoginService {
     @Value("${application.authentication.session.timeoutmillis:1800000}")
     private long sessionTimeoutMillis = 1_800_000L;
 
+    @Value("${application.authentication.session.allow-concurrent:false}")
+    private boolean allowConcurrentSession = false;
+
     @Resource
     private AccountSessionEntityRepository accountSessionEntityRepository;
 
@@ -92,6 +101,9 @@ public class LoginService {
 
     @Resource
     private UserService userService;
+
+    @Autowired(required = false)
+    private NoticeSseBroker noticeSseBroker;
 
     /**
      * 账号登录（校验无状态验证码、失败次数锁定、SM2 解密与 BCrypt 密码校验）。
@@ -178,15 +190,27 @@ public class LoginService {
     }
 
     private void saveAccountSession(AccountEntity accountEntity, String token) {
-        Optional<AccountSessionEntity> sessionEntityOptional = accountSessionEntityRepository
-                .findFirstByAccountCodeOrderByIdDesc(accountEntity.getCode());
-        sessionEntityOptional.ifPresent(existing -> evictAuthSessionCache(existing.getToken()));
+        if (!allowConcurrentSession) {
+            // 单端登录模式：淘汰同账号已有会话缓存、标记互踢提示并清理旧会话记录，提交后实时推送踢线事件
+            List<AccountSessionEntity> existingSessions = accountSessionEntityRepository
+                    .findAllByAccountCode(accountEntity.getCode());
+            if (existingSessions != null && !existingSessions.isEmpty()) {
+                List<String> kickedTokens = existingSessions.stream()
+                        .map(AccountSessionEntity::getToken)
+                        .filter(StringUtils::isNotBlank)
+                        .toList();
+                for (String kickedToken : kickedTokens) {
+                    evictAuthSessionCache(kickedToken);
+                    markKickedSession(kickedToken);
+                }
+                pushKickedTokensAfterCommit(kickedTokens, "您的账号已在其他地方登录，请重新登录！");
+            }
+            accountSessionEntityRepository.deleteByAccountCode(accountEntity.getCode());
+            accountSessionEntityRepository.flush();
+        }
 
-        AccountSessionEntity accountSessionEntity = sessionEntityOptional.orElseGet(() -> {
-            AccountSessionEntity entity = new AccountSessionEntity();
-            entity.setAccountCode(accountEntity.getCode());
-            return entity;
-        });
+        AccountSessionEntity accountSessionEntity = new AccountSessionEntity();
+        accountSessionEntity.setAccountCode(accountEntity.getCode());
         Date now = new Date();
         long timeout = Math.max(sessionTimeoutMillis, 60_000L);
         accountSessionEntity.setCode(UUIDGenerator.generatorUUID());
@@ -228,7 +252,7 @@ public class LoginService {
     }
 
     /**
-     * 退出当前登录账号并清理数据库会话与缓存。
+     * 退出当前登录端并清理对应会话与缓存（多端并发登录时仅退出当前 Token 所属端）。
      */
     @Transactional(rollbackFor = Exception.class)
     public void logout() {
@@ -237,17 +261,22 @@ public class LoginService {
             return;
         }
         log.info("{} 退出登录", accountEntity.getUserName());
-        Optional<AccountSessionEntity> sessionEntity = accountSessionEntityRepository
-                .findFirstByAccountCodeOrderByIdDesc(accountEntity.getCode());
-        sessionEntity.ifPresent(session -> {
-            evictAuthSessionCache(session.getToken());
-            accountSessionEntityRepository.delete(session);
-        });
+        String currentToken = resolveCurrentRequestToken();
+        if (StringUtils.isNotBlank(currentToken)) {
+            accountSessionEntityRepository.findFirstByTokenOrderByIdDesc(currentToken)
+                    .ifPresent(session -> {
+                        evictAuthSessionCache(session.getToken());
+                        accountSessionEntityRepository.delete(session);
+                    });
+            evictAuthSessionCache(currentToken);
+        } else {
+            invalidateAllSessionsByAccountCode(accountEntity.getCode());
+        }
         loginLogService.updateLogoutTime();
     }
 
     /**
-     * 修改当前登录账号密码并强制下线当前会话。
+     * 修改当前登录账号密码并强制下线该账号全部在线会话。
      *
      * @param editPasswordDTO 修改密码参数
      */
@@ -294,11 +323,12 @@ public class LoginService {
 
         String newHash = encoder.encode(newRawPassword);
         accountEntityRepository.updatePasswordByCode(newHash, accountEntity.getCode());
-        logout();
+        invalidateAllSessionsByAccountCode(accountEntity.getCode());
+        loginLogService.updateLogoutTime();
     }
 
     /**
-     * 修改当前登录账号个人基本信息，并同步刷新当前线程上下文与会话缓存。
+     * 修改当前登录账号个人基本信息，并同步刷新当前线程上下文与全部在线会话缓存。
      *
      * @param dto 个人基本信息修改参数
      * @return 更新后的当前账号详情
@@ -325,10 +355,15 @@ public class LoginService {
         AccountEntity saved = accountEntityRepository.save(accountEntity);
         AccountEntity refreshed = saved != null ? saved : accountEntity;
 
-        // 同步刷新线程上下文并淘汰 authSession 缓存条目，避免后续 /queryAccount 命中旧账号快照
+        // 同步刷新线程上下文并淘汰全部在线端的 authSession 缓存条目，避免后续 /queryAccount 命中旧账号快照
         AppThreadLocal.getInstance().putCurrentAccount(refreshed);
-        accountSessionEntityRepository.findFirstByAccountCodeOrderByIdDesc(refreshed.getCode())
-                .ifPresent(session -> evictAuthSessionCache(session.getToken()));
+        List<AccountSessionEntity> activeSessions = accountSessionEntityRepository
+                .findAllByAccountCode(refreshed.getCode());
+        if (activeSessions != null) {
+            for (AccountSessionEntity session : activeSessions) {
+                evictAuthSessionCache(session.getToken());
+            }
+        }
 
         if (userService != null) {
             return userService.queryAccount();
@@ -444,6 +479,69 @@ public class LoginService {
         if (sessionCache != null) {
             sessionCache.evict(token);
         }
+    }
+
+    private void markKickedSession(String token) {
+        if (StringUtils.isBlank(token)) {
+            return;
+        }
+        Cache kickedCache = getCache(CacheConfiguration.CACHE_KICKED_SESSION);
+        if (kickedCache != null) {
+            kickedCache.put(token, "1");
+        }
+    }
+
+    private void invalidateAllSessionsByAccountCode(String accountCode) {
+        if (StringUtils.isBlank(accountCode)) {
+            return;
+        }
+        List<AccountSessionEntity> sessions = accountSessionEntityRepository.findAllByAccountCode(accountCode);
+        if (sessions != null) {
+            for (AccountSessionEntity session : sessions) {
+                evictAuthSessionCache(session.getToken());
+            }
+        }
+        accountSessionEntityRepository.deleteByAccountCode(accountCode);
+        pushAccountInvalidatedAfterCommit(accountCode, "当前账号会话已失效，请重新登录！");
+    }
+
+    private void pushKickedTokensAfterCommit(List<String> tokens, String reason) {
+        if (noticeSseBroker == null || tokens == null || tokens.isEmpty()) {
+            return;
+        }
+        runAfterCommit(() -> {
+            for (String token : tokens) {
+                noticeSseBroker.pushSessionInvalidated(token, reason);
+            }
+        });
+    }
+
+    private void pushAccountInvalidatedAfterCommit(String accountCode, String reason) {
+        if (noticeSseBroker == null || StringUtils.isBlank(accountCode)) {
+            return;
+        }
+        runAfterCommit(() -> noticeSseBroker.pushAccountInvalidated(accountCode, reason));
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+            return;
+        }
+        action.run();
+    }
+
+    private String resolveCurrentRequestToken() {
+        ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        if (attrs == null) {
+            return null;
+        }
+        return AuthenticationCheckerImpl.resolveToken(attrs.getRequest());
     }
 
     private Cache getCache(String cacheName) {

@@ -20,7 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
-import org.springframework.data.domain.Page;
+import com.wety.demo.common.response.PageResult;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -89,7 +89,7 @@ class OnlineSessionServiceTest {
         when(accountSessionEntityRepository.findAll(any(OnlineSessionPageQueryDTO.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(Collections.singletonList(session)));
 
-        Page<OnlineSessionVO> page = onlineSessionService.listPageable(new OnlineSessionPageQueryDTO());
+        PageResult<OnlineSessionVO> page = onlineSessionService.listPageable(new OnlineSessionPageQueryDTO());
 
         assertEquals(1, page.getTotalElements());
         OnlineSessionVO vo = page.getContent().get(0);

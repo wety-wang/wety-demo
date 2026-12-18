@@ -10,11 +10,13 @@ import com.wety.demo.module.notice.service.NoticeSseBroker;
 import com.wety.demo.module.notice.service.SysNoticeService;
 import com.wety.demo.module.notice.vo.SysNoticeVO;
 import com.wety.demo.module.notice.vo.UnreadCountVO;
+import com.wety.demo.module.user.support.AuthenticationCheckerImpl;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import org.springframework.data.domain.Page;
+import com.wety.demo.common.response.PageResult;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -45,10 +47,11 @@ public class UserNoticeController {
     @LoginOnly
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @Operation(summary = "订阅实时站内通知 SSE 流")
-    public SseEmitter stream() {
+    public SseEmitter stream(HttpServletRequest request) {
         AccountEntity current = AppThreadLocal.getInstance().getCurrentAccount();
         String accountCode = current != null ? current.getCode() : null;
-        return noticeSseBroker.subscribe(accountCode);
+        String token = AuthenticationCheckerImpl.resolveToken(request);
+        return noticeSseBroker.subscribe(accountCode, token);
     }
 
     /**
@@ -60,7 +63,7 @@ public class UserNoticeController {
     @LoginOnly
     @PostMapping(value = "/myList")
     @Operation(summary = "分页查询个人站内通知")
-    public Page<SysNoticeVO> myList(@RequestBody(required = false) PageableDTO pageableDTO) {
+    public PageResult<SysNoticeVO> myList(@RequestBody(required = false) PageableDTO pageableDTO) {
         return sysNoticeService.listMyPublished(pageableDTO);
     }
 

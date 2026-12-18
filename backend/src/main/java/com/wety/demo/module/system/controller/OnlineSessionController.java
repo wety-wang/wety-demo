@@ -14,7 +14,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import org.springframework.data.domain.Page;
+import com.wety.demo.common.response.PageResult;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -41,7 +41,7 @@ public class OnlineSessionController {
     @PostMapping(value = "/listPageable")
     @Operation(summary = "分页查询在线会话")
     @Permission(code = "103-03-01", parentCode = "103-03-00", name = "查看在线用户", leafNode = GlobalConst.YES, order = 1)
-    public Page<OnlineSessionVO> listPageable(@Valid @RequestBody OnlineSessionPageQueryDTO queryDTO) {
+    public PageResult<OnlineSessionVO> listPageable(@Valid @RequestBody OnlineSessionPageQueryDTO queryDTO) {
         return onlineSessionService.listPageable(queryDTO);
     }
 

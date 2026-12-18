@@ -18,6 +18,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
@@ -148,6 +150,19 @@ public class GlobalExceptionHandler {
     public ResponseResult handleMaxUploadSizeExceededException(MaxUploadSizeExceededException ex) {
         log.warn("上传文件超过大小限制: {}", ex.getMessage());
         return buildErrorResult(DEFAULT_BAD_REQUEST_CODE, "上传文件超过大小限制");
+    }
+
+    /**
+     * 处理异步请求（如 SSE 长连接）客户端主动断开或超时的容器通知。
+     *
+     * <p>此时响应流已被设为 {@code text/event-stream} 且连接不可用，必须返回 {@code void}，
+     * 避免写出 {@link ResponseResult} 引发 {@code HttpMessageNotWritableException} 二次异常。</p>
+     *
+     * @param ex 异步连接异常
+     */
+    @ExceptionHandler({AsyncRequestNotUsableException.class, AsyncRequestTimeoutException.class})
+    public void handleAsyncDisconnectException(Exception ex) {
+        log.debug("异步连接已断开或超时（通常为客户端关闭 SSE 流）: {}", ex.getMessage());
     }
 
     /**

@@ -48,6 +48,12 @@ public class CacheConfiguration {
     /** 系统参数缓存名称（TTL 30 分钟）。 */
     public static final String CACHE_SYS_CONFIG = "sysConfig";
 
+    /** 账号权限编码集合缓存名称（TTL 30 分钟）。 */
+    public static final String CACHE_ACCOUNT_PERMISSION = "accountPermission";
+
+    /** 单端互踢下线会话提示缓存名称（TTL 5 分钟）。 */
+    public static final String CACHE_KICKED_SESSION = "kickedSession";
+
     /**
      * 基于 Caffeine 的多 TTL 缓存管理器（默认单机模式启用）。
      *
@@ -67,13 +73,15 @@ public class CacheConfiguration {
                 buildCache(CACHE_LOGIN_FAIL_COUNT, Duration.ofMinutes(Math.max(lockMinutes, 1L)), 10_000),
                 buildCache(CACHE_DEPT_TREE, Duration.ofMinutes(10), 1_000),
                 buildCache(CACHE_SYS_DICT, Duration.ofMinutes(30), 2_000),
-                buildCache(CACHE_SYS_CONFIG, Duration.ofMinutes(30), 2_000)
+                buildCache(CACHE_SYS_CONFIG, Duration.ofMinutes(30), 2_000),
+                buildCache(CACHE_ACCOUNT_PERMISSION, Duration.ofMinutes(30), 10_000),
+                buildCache(CACHE_KICKED_SESSION, Duration.ofMinutes(5), 10_000)
         ));
         return cacheManager;
     }
 
     /**
-     * 审计日志与会话活跃时间异步执行线程池（透传 MDC traceId）。
+     * 审计日志与会话活跃时间异步执行线程池（透传 MDC traceId，支持优雅停机等待在途任务完成）。
      *
      * @return Executor
      */
@@ -85,6 +93,8 @@ public class CacheConfiguration {
         executor.setQueueCapacity(500);
         executor.setThreadNamePrefix("audit-log-");
         executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(20);
         executor.setTaskDecorator(mdcTaskDecorator());
         executor.initialize();
         return executor;
@@ -94,6 +104,7 @@ public class CacheConfiguration {
         return new CaffeineCache(name, Caffeine.newBuilder()
                 .expireAfterWrite(ttl)
                 .maximumSize(maxSize)
+                .recordStats()
                 .build());
     }
 

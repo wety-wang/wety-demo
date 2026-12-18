@@ -9,6 +9,7 @@ import {
   markNoticeRead,
 } from '~@/api/system/notice'
 import { useAuthorization } from '~/composables/authorization'
+import { handleUnauthorized } from '~@/utils/request'
 
 const token = useAuthorization()
 const notification = useNotification()
@@ -112,6 +113,23 @@ async function connectSseStream() {
       signal: abortController.signal,
     })
 
+    if (response.status === 401) {
+      stopSse()
+      handleUnauthorized('登录状态已失效，请重新登录')
+      return
+    }
+
+    const contentType = response.headers.get('content-type') || ''
+    if (contentType.includes('application/json')) {
+      const payload = await response.json().catch(() => null)
+      if (payload && String(payload.code) === '401') {
+        stopSse()
+        handleUnauthorized(payload.message || payload.msg || '登录状态已失效，请重新登录')
+        return
+      }
+      throw new Error(`SSE unexpected json ${response.status}`)
+    }
+
     if (!response.ok || !response.body)
       throw new Error(`SSE status ${response.status}`)
 
@@ -131,6 +149,21 @@ async function connectSseStream() {
         const ready = buffer.slice(0, lastBoundary + 2)
         buffer = buffer.slice(lastBoundary + 2)
         parseSseChunk(ready, (eventName, data) => {
+          if (eventName === 'session-kicked') {
+            let reason = '您的账号已在其他地方登录，请重新登录！'
+            try {
+              const parsed = JSON.parse(data)
+              if (parsed?.reason)
+                reason = parsed.reason
+            }
+            catch {
+              if (data?.trim())
+                reason = data.trim()
+            }
+            stopSse()
+            handleUnauthorized(reason)
+            return
+          }
           if (eventName === 'notice') {
             try {
               const incoming = JSON.parse(data) as SysNoticeVO
@@ -148,6 +181,8 @@ async function connectSseStream() {
             }
           }
         })
+        if (stopped)
+          return
       }
     }
   }

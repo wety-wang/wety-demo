@@ -8,10 +8,12 @@ import com.wety.demo.common.entity.AccountRoleLinkEntityRepository;
 import com.wety.demo.common.entity.RoleEntity;
 import com.wety.demo.common.entity.RoleEntityRepository;
 import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.common.response.PageResult;
 import com.wety.demo.module.user.dto.RoleUserAddDTO;
 import com.wety.demo.module.user.dto.RoleUserDeleteDTO;
 import com.wety.demo.module.user.dto.RoleUserPageQueryDTO;
 import com.wety.demo.module.user.vo.RoleUserInfoVO;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.util.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.Page;
@@ -52,30 +54,33 @@ public class RoleUserService {
     @Resource
     private AccountRoleLinkEntityRepository accountRoleLinkEntityRepository;
 
+    @Autowired(required = false)
+    private PermissionService permissionService;
+
     /**
      * 分页查询拥有指定角色的未删除用户列表。
      *
      * @param queryDTO 查询条件
      * @return 角色关联用户分页数据
      */
-    public Page<RoleUserInfoVO> listPageable(RoleUserPageQueryDTO queryDTO) {
+    public PageResult<RoleUserInfoVO> listPageable(RoleUserPageQueryDTO queryDTO) {
         Pageable pageable = queryDTO.getPageableWithDefault(
                 ALLOWED_SORT_COLUMNS,
                 new Sort.Order(Sort.Direction.DESC, "id")
         );
         if (StringUtils.isBlank(queryDTO.getRoleCode())) {
-            return Page.empty(pageable);
+            return PageResult.empty(pageable);
         }
 
         List<String> linkedAccountCodes = accountRoleLinkEntityRepository.findDistinctAccountCodesByRoleCode(queryDTO.getRoleCode());
         if (CollectionUtils.isEmpty(linkedAccountCodes)) {
-            return Page.empty(pageable);
+            return PageResult.empty(pageable);
         }
 
         // 仅保留未删除账号，避免已软删除账号出现在角色关联用户列表中
         List<AccountEntity> validAccounts = accountEntityRepository.findAllByCodeInAndDeleted(linkedAccountCodes, GlobalConst.NOT);
         if (CollectionUtils.isEmpty(validAccounts)) {
-            return Page.empty(pageable);
+            return PageResult.empty(pageable);
         }
 
         String keyword = StringUtils.trimToNull(queryDTO.getUserName());
@@ -88,7 +93,7 @@ public class RoleUserService {
             }
         }
         if (filteredAccountCodes.isEmpty()) {
-            return Page.empty(pageable);
+            return PageResult.empty(pageable);
         }
 
         Map<String, AccountEntity> accountMap = validAccounts.stream()
@@ -100,7 +105,7 @@ public class RoleUserService {
         Page<AccountRoleLinkEntity> entityPage = accountRoleLinkEntityRepository.findAllByRoleCodeAndAccountCodeIn(
                 queryDTO.getRoleCode(), filteredAccountCodes, pageable);
 
-        return entityPage.map(linkEntity -> {
+        return PageResult.of(entityPage, linkEntity -> {
             RoleUserInfoVO vo = new RoleUserInfoVO(linkEntity);
             AccountEntity accountEntity = accountMap.get(linkEntity.getAccountCode());
             if (accountEntity != null) {
@@ -135,6 +140,9 @@ public class RoleUserService {
             accountRoleLinkEntity.setAccountCode(account.getCode());
             accountRoleLinkEntity.setRoleCode(roleCode);
             accountRoleLinkEntityRepository.save(accountRoleLinkEntity);
+            if (permissionService != null) {
+                permissionService.evictAccountPermission(account.getCode());
+            }
         }
     }
 
@@ -147,5 +155,8 @@ public class RoleUserService {
     public void deleteRoleUser(RoleUserDeleteDTO roleUserDeleteDTO) {
         accountRoleLinkEntityRepository.deleteByRoleCodeAndAccountCode(
                 roleUserDeleteDTO.getRoleCode(), roleUserDeleteDTO.getAccountCode());
+        if (permissionService != null) {
+            permissionService.evictAccountPermission(roleUserDeleteDTO.getAccountCode());
+        }
     }
 }

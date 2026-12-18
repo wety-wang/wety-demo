@@ -16,7 +16,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
-import org.springframework.data.domain.Page;
+import com.wety.demo.common.response.PageResult;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -51,7 +51,7 @@ public class LoginLogController {
     @PostMapping(value = "/listPageable")
     @Operation(summary = "列表页")
     @Permission(code = "102-01-01", parentCode = "102-01-00", name = "查看列表", leafNode = GlobalConst.YES, order = 1)
-    public Page<LoginLogInfoVO> listPageable(@Valid @RequestBody LoginLogPageQueryDTO queryDTO) {
+    public PageResult<LoginLogInfoVO> listPageable(@Valid @RequestBody LoginLogPageQueryDTO queryDTO) {
         return loginLogService.listLoginLogPageable(queryDTO);
     }
 

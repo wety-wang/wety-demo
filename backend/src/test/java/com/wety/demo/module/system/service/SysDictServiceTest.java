@@ -24,7 +24,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Page;
+import com.wety.demo.common.response.PageResult;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 
@@ -82,7 +82,7 @@ class SysDictServiceTest {
         queryDTO.setDeleted(GlobalConst.YESI);
         queryDTO.setDictType(" sys_common ");
 
-        Page<SysDictTypeVO> result = sysDictService.listTypePageable(queryDTO);
+        PageResult<SysDictTypeVO> result = sysDictService.listTypePageable(queryDTO);
 
         assertEquals(GlobalConst.NOT, queryDTO.getDeleted());
         assertEquals("sys_common", queryDTO.getDictType());
@@ -209,7 +209,7 @@ class SysDictServiceTest {
         queryDTO.setDictType(" sys_common_status ");
         queryDTO.setDeleted(GlobalConst.YESI);
 
-        Page<SysDictItemVO> result = sysDictService.listItemPageable(queryDTO);
+        PageResult<SysDictItemVO> result = sysDictService.listItemPageable(queryDTO);
 
         assertEquals(GlobalConst.NOT, queryDTO.getDeleted());
         assertEquals(1, result.getTotalElements());

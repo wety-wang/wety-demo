@@ -7,6 +7,9 @@ import java.io.Serializable;
 import java.util.Date;
 
 /**
+ * <p>注意：{@code account.login_name} 存在跨软删除记录的物理唯一索引 {@code uk_login_name}，
+ * 新建/导入校验需感知历史已删除账号，故保留服务层显式 {@code deleted = 0} 查询过滤而不加全局 {@code @SQLRestriction}。</p>
+ *
  * @author wety
  */
 @Entity

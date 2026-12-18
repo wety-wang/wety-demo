@@ -7,6 +7,7 @@ import com.wety.demo.common.entity.SysDictItemEntityRepository;
 import com.wety.demo.common.entity.SysDictTypeEntity;
 import com.wety.demo.common.entity.SysDictTypeEntityRepository;
 import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.common.response.PageResult;
 import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.config.CacheConfiguration;
 import com.wety.demo.core.misc.AppThreadLocal;
@@ -76,7 +77,7 @@ public class SysDictService {
      * @param queryDTO 查询参数
      * @return 字典类型分页结果
      */
-    public Page<SysDictTypeVO> listTypePageable(SysDictTypePageQueryDTO queryDTO) {
+    public PageResult<SysDictTypeVO> listTypePageable(SysDictTypePageQueryDTO queryDTO) {
         queryDTO.setDictType(StringUtils.trimToNull(queryDTO.getDictType()));
         queryDTO.setDictName(StringUtils.trimToNull(queryDTO.getDictName()));
         // 强制过滤软删除数据，防止外部传入篡改
@@ -86,7 +87,7 @@ public class SysDictService {
                 new Sort.Order(Sort.Direction.DESC, GlobalConst.SORT_CREATE_TIME),
                 new Sort.Order(Sort.Direction.DESC, "id")
         );
-        return sysDictTypeEntityRepository.findAll(queryDTO, pageable).map(SysDictTypeVO::new);
+        return PageResult.of(sysDictTypeEntityRepository.findAll(queryDTO, pageable), SysDictTypeVO::new);
     }
 
     /**
@@ -219,7 +220,7 @@ public class SysDictService {
      * @param queryDTO 查询参数
      * @return 字典项分页结果
      */
-    public Page<SysDictItemVO> listItemPageable(SysDictItemPageQueryDTO queryDTO) {
+    public PageResult<SysDictItemVO> listItemPageable(SysDictItemPageQueryDTO queryDTO) {
         queryDTO.setDictType(StringUtils.trimToNull(queryDTO.getDictType()));
         queryDTO.setItemLabel(StringUtils.trimToNull(queryDTO.getItemLabel()));
         queryDTO.setItemValue(StringUtils.trimToNull(queryDTO.getItemValue()));
@@ -229,7 +230,7 @@ public class SysDictService {
                 new Sort.Order(Sort.Direction.ASC, "sortOrder"),
                 new Sort.Order(Sort.Direction.ASC, "id")
         );
-        return sysDictItemEntityRepository.findAll(queryDTO, pageable).map(SysDictItemVO::new);
+        return PageResult.of(sysDictItemEntityRepository.findAll(queryDTO, pageable), SysDictItemVO::new);
     }
 
     /**

@@ -21,7 +21,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import org.springframework.data.domain.Page;
+import com.wety.demo.common.response.PageResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -58,7 +58,7 @@ public class SysDictController {
             spelKeys = {"dto=queryDTO"},
             descriptionTemplate = "'查看字典类型列表'"
     )
-    public Page<SysDictTypeVO> listTypePageable(@Valid @RequestBody SysDictTypePageQueryDTO queryDTO) {
+    public PageResult<SysDictTypeVO> listTypePageable(@Valid @RequestBody SysDictTypePageQueryDTO queryDTO) {
         return sysDictService.listTypePageable(queryDTO);
     }
 
@@ -135,7 +135,7 @@ public class SysDictController {
             spelKeys = {"dto=queryDTO"},
             descriptionTemplate = "'查看字典项列表'"
     )
-    public Page<SysDictItemVO> listItemPageable(@Valid @RequestBody SysDictItemPageQueryDTO queryDTO) {
+    public PageResult<SysDictItemVO> listItemPageable(@Valid @RequestBody SysDictItemPageQueryDTO queryDTO) {
         return sysDictService.listItemPageable(queryDTO);
     }
 

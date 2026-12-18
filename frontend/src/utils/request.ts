@@ -1,4 +1,5 @@
 import type { AxiosError, AxiosInstance, AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } from 'axios'
+import { Modal } from 'ant-design-vue'
 import axios from 'axios'
 import { ContentTypeEnum, RequestEnum } from '~#/http-enum'
 import { STORAGE_AUTHORIZE_KEY, useAuthorization } from '~/composables/authorization'
@@ -27,45 +28,63 @@ export { instance as requestInstance }
 
 const axiosLoading = new AxiosLoading()
 
-/** 401 跳转登录互斥锁，防止并发请求失效时重复弹窗与重复跳转 */
+/** 401/互踢弹窗互斥锁，防止并发请求或 SSE 与请求同时触发重复弹窗 */
 let isRedirectingToLogin = false
 
-function handleUnauthorized(errorMsg?: string) {
+export function handleUnauthorized(errorMsg?: string) {
   const userStore = useUserStore()
-  userStore.resetAuthState()
+  const token = useAuthorization()
+  token.value = null
+
+  const currentRoute = router.currentRoute.value
+  if (currentRoute.path === '/login') {
+    userStore.resetAuthState()
+    isRedirectingToLogin = false
+    return
+  }
 
   if (isRedirectingToLogin)
     return
 
   isRedirectingToLogin = true
-  const notification = useNotification()
-  notification?.error({
-    message: '401',
-    description: errorMsg || '登录状态已失效，请重新登录',
-    duration: 3,
-  })
-
-  const currentRoute = router.currentRoute.value
-  if (currentRoute.path === '/login') {
-    setTimeout(() => {
-      isRedirectingToLogin = false
-    }, 500)
-    return
-  }
-
   const redirectParam = currentRoute.query?.redirect as string | undefined
   const targetRedirect = redirectParam || encodeURIComponent(currentRoute.fullPath)
 
-  router
-    .replace({
-      path: '/login',
-      query: targetRedirect ? { redirect: targetRedirect } : undefined,
-    })
-    .finally(() => {
-      setTimeout(() => {
-        isRedirectingToLogin = false
-      }, 500)
-    })
+  const finishAndRedirect = () => {
+    userStore.resetAuthState()
+    if (router.currentRoute.value.path === '/login') {
+      isRedirectingToLogin = false
+      return Promise.resolve()
+    }
+    return router
+      .replace({
+        path: '/login',
+        query: targetRedirect ? { redirect: targetRedirect } : undefined,
+      })
+      .finally(() => {
+        setTimeout(() => {
+          isRedirectingToLogin = false
+        }, 300)
+      })
+  }
+
+  const modal = useModal() ?? Modal
+  if (!modal?.warning) {
+    void finishAndRedirect()
+    return
+  }
+
+  modal.warning({
+    title: '登录失效提示',
+    content: errorMsg || '登录状态已失效，请重新登录',
+    okText: '确认',
+    centered: true,
+    keyboard: false,
+    maskClosable: false,
+    closable: false,
+    onOk: () => finishAndRedirect(),
+    onCancel: () => finishAndRedirect(),
+  })
 }
 
 async function requestHandler(config: InternalAxiosRequestConfig & RequestConfigExtra): Promise<InternalAxiosRequestConfig> {

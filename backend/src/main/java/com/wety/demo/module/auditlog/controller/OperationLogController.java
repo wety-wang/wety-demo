@@ -22,7 +22,7 @@ import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.Page;
+import com.wety.demo.common.response.PageResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -60,7 +60,7 @@ public class OperationLogController {
     @PostMapping(value = "/listPageable")
     @Operation(summary = "列表页")
     @Permission(code = "102-02-01", parentCode = "102-02-00", name = "查看列表", leafNode = GlobalConst.YES, order = 1)
-    public Page<OperationLogInfoVO> listPageable(@Valid @RequestBody OperationLogPageQueryDTO queryDTO) {
+    public PageResult<OperationLogInfoVO> listPageable(@Valid @RequestBody OperationLogPageQueryDTO queryDTO) {
         return operationLogService.listOperationLogPageable(queryDTO);
     }
 

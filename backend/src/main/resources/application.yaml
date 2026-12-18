@@ -7,10 +7,13 @@ logging:
 server:
   # TODO 更换系统端口
   port: ${SERVER_PORT:6676}
+  shutdown: graceful
   tomcat:
     basedir: /tmp
 
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
   jackson:
@@ -41,12 +44,12 @@ spring:
       repositories:
         enabled: false
 
-# Actuator 监控端点配置
+# Actuator 监控端点配置（默认仅暴露 health 探针，避免指标接口公网匿名暴露）
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: ${MANAGEMENT_ENDPOINTS_INCLUDE:health}
   endpoint:
     health:
       show-details: when_authorized
@@ -70,6 +73,8 @@ application:
       timeoutmillis: 1800000
       # 会话续期节流间隔（毫秒），默认 5 分钟
       refresh-interval-millis: 300000
+      # 是否允许同一账号多端并发登录：false-单端互踢（默认），true-允许并发
+      allow-concurrent: ${SESSION_ALLOW_CONCURRENT:false}
     login-fail:
       # 连续登录失败最大尝试次数
       max-attempts: 5
@@ -78,6 +83,16 @@ application:
   authorization:
     # 鉴权拦截是否开启: true/false
     switch: true
+  security:
+    # 可信反向代理 IP/CIDR 列表（仅来源命中可信代理时才解析 X-Forwarded-For / X-Real-IP）
+    trusted-proxies: ${TRUSTED_PROXIES:127.0.0.1,::1,0:0:0:0:0:0:0:1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+  cors:
+    enabled: ${CORS_ENABLED:false}
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:*}
+    allowed-methods: ${CORS_ALLOWED_METHODS:GET,POST,OPTIONS}
+    allowed-headers: ${CORS_ALLOWED_HEADERS:*}
+    allow-credentials: ${CORS_ALLOW_CREDENTIALS:true}
+    max-age: ${CORS_MAX_AGE:3600}
   filter:
     # 过滤器匹配的 URL Pattern，可按需调整
     pattern: /bac/*

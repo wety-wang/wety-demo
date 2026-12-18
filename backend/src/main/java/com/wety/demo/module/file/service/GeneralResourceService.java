@@ -5,13 +5,16 @@ import com.wety.demo.common.entity.AccountEntity;
 import com.wety.demo.common.entity.GeneralResourceEntity;
 import com.wety.demo.common.entity.GeneralResourceEntityRepository;
 import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.common.response.PageResult;
 import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.datascope.DataScope;
 import com.wety.demo.core.datascope.DataScopeChecker;
 import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.file.dto.GeneralResourcePageQueryDTO;
+import com.wety.demo.module.file.dto.PresignUploadRequestDTO;
 import com.wety.demo.module.file.storage.FileStorageService;
 import com.wety.demo.module.file.vo.GeneralResourceVO;
+import com.wety.demo.module.file.vo.PresignedUrlVO;
 import com.wety.demo.module.user.constant.AccountTypeConst;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletResponse;
@@ -33,6 +36,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
@@ -159,13 +163,138 @@ public class GeneralResourceService {
     }
 
     /**
+     * 生成 S3 预签名直传 URL 并预登记资源元数据（暂未绑定业务归属 {@code ownerCode}，超时将被清理任务回收）。
+     *
+     * @param dto 预签名直传请求参数
+     * @return 预签名直传响应
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public PresignedUrlVO createPresignedUpload(PresignUploadRequestDTO dto) {
+        if (!fileStorageService.supportsPresignedUrl()) {
+            throw new CustomException("当前文件存储模式不支持预签名直传", 400);
+        }
+        String originalFilename = sanitizeOriginalFilename(dto.getFileName());
+        String extension = extractAndValidateExtension(originalFilename);
+        validateContentType(extension, dto.getContentType());
+
+        long ttlSeconds = dto.getTtlSeconds() != null ? dto.getTtlSeconds() : 600L;
+        ttlSeconds = Math.min(Math.max(ttlSeconds, 60L), 3600L);
+
+        String subdir = LocalDate.now().format(SUBDIR_FORMATTER);
+        String resourceCode = UUIDGenerator.generatorUUID();
+        String storedFileName = UUIDGenerator.generatorUUID() + "." + extension;
+        String relativePath = subdir + "/" + storedFileName;
+
+        String presignedUrl = fileStorageService.createPresignedPutUrl(
+                relativePath, dto.getContentType(), Duration.ofSeconds(ttlSeconds));
+
+        Date now = new Date();
+        AccountEntity currentAccount = AppThreadLocal.getInstance().getCurrentAccount();
+
+        GeneralResourceEntity entity = new GeneralResourceEntity();
+        entity.setCode(resourceCode);
+        entity.setName(storedFileName);
+        entity.setUri("/upload/" + relativePath);
+        entity.setOriginal(originalFilename);
+        entity.setPath(relativePath);
+        entity.setAbsolutePath("s3://" + StringUtils.defaultIfBlank(fileStorageService.bucketName(), "") + "/" + relativePath);
+        entity.setStorageType(fileStorageService.storageType());
+        entity.setBucketName(fileStorageService.bucketName());
+        entity.setObjectKey(relativePath);
+        entity.setFileSize(dto.getFileSize() != null ? dto.getFileSize() : 0L);
+        entity.setContentType(StringUtils.abbreviate(StringUtils.trimToNull(dto.getContentType()), 120));
+        entity.setExtension(extension);
+        entity.setDeleted(GlobalConst.NOT);
+        if (currentAccount != null && StringUtils.isNotBlank(currentAccount.getCode())) {
+            entity.setCreateUser(currentAccount.getCode());
+        }
+        entity.setCreateTime(now);
+        entity.setUpdateTime(now);
+        generalResourceEntityRepository.save(entity);
+
+        PresignedUrlVO vo = new PresignedUrlVO();
+        vo.setResourceCode(resourceCode);
+        vo.setPresignedUrl(presignedUrl);
+        vo.setStorageType(fileStorageService.storageType());
+        vo.setObjectKey(relativePath);
+        vo.setExpiresInSeconds(ttlSeconds);
+        return vo;
+    }
+
+    /**
+     * 为已有 S3 资源生成带访问权限校验的预签名下载 URL。
+     *
+     * @param code 资源业务编码
+     * @return 预签名下载响应
+     */
+    public PresignedUrlVO createPresignedDownload(String code) {
+        if (StringUtils.isBlank(code)) {
+            throw new CustomException("资源编码不能为空", 400);
+        }
+        if (!fileStorageService.supportsPresignedUrl()) {
+            throw new CustomException("当前文件存储模式不支持预签名下载", 400);
+        }
+        GeneralResourceEntity entity = generalResourceEntityRepository.findByCodeAndDeleted(code.trim(), GlobalConst.NOT)
+                .orElseThrow(() -> new CustomException("资源不存在[" + code + "]", 404));
+        assertDownloadAccessible(entity);
+
+        String relativePath = normalizeStorageRelativePath(StringUtils.defaultIfBlank(entity.getObjectKey(), entity.getPath()));
+        long ttlSeconds = 600L;
+        String presignedUrl = fileStorageService.createPresignedGetUrl(relativePath, Duration.ofSeconds(ttlSeconds));
+
+        PresignedUrlVO vo = new PresignedUrlVO();
+        vo.setResourceCode(entity.getCode());
+        vo.setPresignedUrl(presignedUrl);
+        vo.setStorageType(entity.getStorageType());
+        vo.setObjectKey(relativePath);
+        vo.setExpiresInSeconds(ttlSeconds);
+        return vo;
+    }
+
+    /**
+     * 清理超过指定小时数仍未绑定业务归属（{@code ownerCode} 为空）的孤儿临时文件。
+     *
+     * @param expireHours 超时小时数（小于等于 0 时回退默认 24 小时）
+     * @return 实际清理数量
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public int cleanOrphanFiles(int expireHours) {
+        int effectiveHours = expireHours > 0 ? expireHours : 24;
+        Date cutoff = new Date(System.currentTimeMillis() - effectiveHours * 3600L * 1000L);
+        List<GeneralResourceEntity> orphans = generalResourceEntityRepository
+                .findAllByOwnerCodeIsNullAndDeletedAndCreateTimeBefore(GlobalConst.NOT, cutoff);
+        if (CollectionUtils.isEmpty(orphans)) {
+            return 0;
+        }
+        Date now = new Date();
+        int cleaned = 0;
+        for (GeneralResourceEntity orphan : orphans) {
+            orphan.setDeleted(GlobalConst.YESI);
+            orphan.setUpdateTime(now);
+            generalResourceEntityRepository.save(orphan);
+
+            String relativePath = StringUtils.defaultIfBlank(orphan.getObjectKey(), orphan.getPath());
+            if (StringUtils.isNotBlank(relativePath)) {
+                try {
+                    fileStorageService.delete(normalizeStorageRelativePath(relativePath));
+                } catch (Exception ex) {
+                    log.warn("[孤儿文件清理] 删除底层存储文件失败（数据库已软删），code={}, path={}",
+                            orphan.getCode(), relativePath, ex);
+                }
+            }
+            cleaned++;
+        }
+        return cleaned;
+    }
+
+    /**
      * 分页查询未删除的文件资源列表（受数据权限约束）。
      *
      * @param queryDTO 查询条件
      * @return 文件资源分页列表
      */
     @DataScope(deptField = "", userField = "ownerCode")
-    public Page<GeneralResourceVO> listPageable(GeneralResourcePageQueryDTO queryDTO) {
+    public PageResult<GeneralResourceVO> listPageable(GeneralResourcePageQueryDTO queryDTO) {
         GeneralResourcePageQueryDTO safeQuery = queryDTO != null ? queryDTO : new GeneralResourcePageQueryDTO();
         safeQuery.setOriginal(StringUtils.trimToNull(safeQuery.getOriginal()));
         safeQuery.setStorageType(StringUtils.trimToNull(safeQuery.getStorageType()));
@@ -179,7 +308,7 @@ public class GeneralResourceService {
         }
         Pageable pageable = safeQuery.getPageableWithDefault(ALLOWED_SORT_COLUMNS, Sort.Order.desc("createTime"));
         Page<GeneralResourceEntity> page = generalResourceEntityRepository.findAll(safeQuery, pageable);
-        return page.map(entity -> new GeneralResourceVO(entity, serverHost));
+        return PageResult.of(page, entity -> new GeneralResourceVO(entity, serverHost));
     }
 
     /**
@@ -330,7 +459,14 @@ public class GeneralResourceService {
             return;
         }
         String ownerCode = entity.getOwnerCode();
-        if (StringUtils.isBlank(ownerCode) || ownerCode.equals(currentAccount.getCode())) {
+        if (StringUtils.isBlank(ownerCode)) {
+            // 未绑定业务归属的临时资源：仅上传者本人或历史无创建人兼容记录可访问
+            if (StringUtils.isBlank(entity.getCreateUser()) || entity.getCreateUser().equals(currentAccount.getCode())) {
+                return;
+            }
+            throw new CustomException("无权下载该资源", 403);
+        }
+        if (ownerCode.equals(currentAccount.getCode())) {
             return;
         }
         if (dataScopeChecker != null && dataScopeChecker.isAccessible(null, ownerCode)) {

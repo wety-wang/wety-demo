@@ -8,6 +8,7 @@ import com.wety.demo.common.entity.SysNoticeEntityRepository;
 import com.wety.demo.common.entity.SysNoticeReadEntity;
 import com.wety.demo.common.entity.SysNoticeReadEntityRepository;
 import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.common.response.PageResult;
 import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.notice.dto.SysNoticeAddDTO;
@@ -61,7 +62,7 @@ public class SysNoticeService {
      * @param queryDTO 查询条件
      * @return 通知公告分页结果
      */
-    public Page<SysNoticeVO> listPageable(SysNoticePageQueryDTO queryDTO) {
+    public PageResult<SysNoticeVO> listPageable(SysNoticePageQueryDTO queryDTO) {
         SysNoticePageQueryDTO safeQuery = queryDTO != null ? queryDTO : new SysNoticePageQueryDTO();
         safeQuery.setTitle(StringUtils.trimToNull(safeQuery.getTitle()));
         safeQuery.setDeleted(GlobalConst.NOT);
@@ -72,7 +73,7 @@ public class SysNoticeService {
             safeQuery.setPageSize(10);
         }
         Pageable pageable = safeQuery.getPageableWithDefault(ALLOWED_SORT_COLUMNS, Sort.Order.desc("updateTime"));
-        return sysNoticeEntityRepository.findAll(safeQuery, pageable).map(SysNoticeVO::new);
+        return PageResult.of(sysNoticeEntityRepository.findAll(safeQuery, pageable), SysNoticeVO::new);
     }
 
     /**
@@ -175,7 +176,7 @@ public class SysNoticeService {
      * @param pageableDTO 分页参数
      * @return 已发布通知分页列表
      */
-    public Page<SysNoticeVO> listMyPublished(PageableDTO pageableDTO) {
+    public PageResult<SysNoticeVO> listMyPublished(PageableDTO pageableDTO) {
         SysNoticePageQueryDTO queryDTO = new SysNoticePageQueryDTO();
         queryDTO.setStatus(STATUS_PUBLISHED);
         queryDTO.setDeleted(GlobalConst.NOT);
@@ -190,7 +191,7 @@ public class SysNoticeService {
                         .map(SysNoticeReadEntity::getNoticeCode)
                         .collect(Collectors.toSet());
 
-        return sysNoticeEntityRepository.findAll(queryDTO, pageable).map(entity -> {
+        return PageResult.of(sysNoticeEntityRepository.findAll(queryDTO, pageable), entity -> {
             SysNoticeVO vo = new SysNoticeVO(entity);
             vo.setRead(readNoticeCodes.contains(entity.getCode()));
             return vo;

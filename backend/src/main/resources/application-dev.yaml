@@ -33,5 +33,8 @@ application:
   cache:
     # 开发环境默认单机 Caffeine，如需联调分布式缓存可改为 redis 或注入 CACHE_TYPE=redis
     type: caffeine
+  cors:
+    # 开发环境默认开启跨域，方便前后端分离本地联调
+    enabled: true
   upload:
     host: http://127.0.0.1:${server.port}

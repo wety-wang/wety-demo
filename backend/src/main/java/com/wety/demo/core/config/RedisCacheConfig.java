@@ -3,7 +3,8 @@ package com.wety.demo.core.config;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.jsontype.impl.LaissezFaireSubTypeValidator;
+import com.fasterxml.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
+import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -47,7 +48,7 @@ public class RedisCacheConfig {
             @Value("${application.cache.redis-key-prefix:wety:cache:}") String keyPrefix) {
         RedisCacheConfiguration baseConfig = buildBaseConfig(keyPrefix, Duration.ofMinutes(30));
 
-        Map<String, RedisCacheConfiguration> cacheConfigs = HashMap.newHashMap(8);
+        Map<String, RedisCacheConfiguration> cacheConfigs = HashMap.newHashMap(10);
         cacheConfigs.put(CacheConfiguration.CACHE_CAPTCHA, buildBaseConfig(keyPrefix, Duration.ofMinutes(5)));
         cacheConfigs.put(CacheConfiguration.CACHE_AUTH_SESSION,
                 buildBaseConfig(keyPrefix, Duration.ofMillis(Math.max(sessionTimeoutMillis, 60_000L))));
@@ -56,6 +57,8 @@ public class RedisCacheConfig {
         cacheConfigs.put(CacheConfiguration.CACHE_DEPT_TREE, buildBaseConfig(keyPrefix, Duration.ofMinutes(10)));
         cacheConfigs.put(CacheConfiguration.CACHE_SYS_DICT, buildBaseConfig(keyPrefix, Duration.ofMinutes(30)));
         cacheConfigs.put(CacheConfiguration.CACHE_SYS_CONFIG, buildBaseConfig(keyPrefix, Duration.ofMinutes(30)));
+        cacheConfigs.put(CacheConfiguration.CACHE_ACCOUNT_PERMISSION, buildBaseConfig(keyPrefix, Duration.ofMinutes(30)));
+        cacheConfigs.put(CacheConfiguration.CACHE_KICKED_SESSION, buildBaseConfig(keyPrefix, Duration.ofMinutes(5)));
 
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(baseConfig)
@@ -64,16 +67,37 @@ public class RedisCacheConfig {
                 .build();
     }
 
-    private RedisCacheConfiguration buildBaseConfig(String keyPrefix, Duration ttl) {
+    /**
+     * 构建带类型白名单校验的 Redis 缓存序列化 {@link ObjectMapper}。
+     *
+     * <p>仅允许项目域模型及标准集合/时间/基础类型反序列化，防止任意 gadget 多态反序列化风险。</p>
+     *
+     * @return ObjectMapper 实例
+     */
+    public static ObjectMapper createWhitelistedRedisObjectMapper() {
         ObjectMapper mapper = new ObjectMapper();
         mapper.registerModule(new JavaTimeModule());
         mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        PolymorphicTypeValidator typeValidator = BasicPolymorphicTypeValidator.builder()
+                .allowIfBaseType("com.wety.demo.")
+                .allowIfSubType("com.wety.demo.")
+                .allowIfBaseType("java.util.")
+                .allowIfSubType("java.util.")
+                .allowIfBaseType("java.time.")
+                .allowIfSubType("java.time.")
+                .allowIfSubType("java.lang.")
+                .build();
         mapper.activateDefaultTyping(
-                LaissezFaireSubTypeValidator.instance,
+                typeValidator,
                 ObjectMapper.DefaultTyping.NON_FINAL,
                 JsonTypeInfo.As.PROPERTY
         );
-        GenericJackson2JsonRedisSerializer valueSerializer = new GenericJackson2JsonRedisSerializer(mapper);
+        return mapper;
+    }
+
+    private RedisCacheConfiguration buildBaseConfig(String keyPrefix, Duration ttl) {
+        GenericJackson2JsonRedisSerializer valueSerializer =
+                new GenericJackson2JsonRedisSerializer(createWhitelistedRedisObjectMapper());
         return RedisCacheConfiguration.defaultCacheConfig()
                 .entryTtl(ttl)
                 .prefixCacheNameWith(keyPrefix)

@@ -1,9 +1,9 @@
 # 生产环境差异配置（敏感与环境相关参数统一通过环境变量注入）
 spring:
   datasource:
-    url: ${DB_URL:jdbc:mysql://127.0.0.1:3307/wety_demo?useUnicode=true&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true&tinyInt1isBit=false&serverTimezone=Asia/Shanghai}
-    username: ${DB_USERNAME:root}
-    password: ${DB_PASSWORD:123456}
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
   jpa:
     show-sql: false
   data:
@@ -14,11 +14,11 @@ spring:
       password: ${REDIS_PASSWORD:}
       database: ${REDIS_DATABASE:0}
 
-# 生产默认启用 Redis 健康检查（若单机模式且未部署 Redis，可通过 REDIS_HEALTH_ENABLED=false 关闭）
+# 单实例默认关闭 Redis 健康检查；若开启 CACHE_TYPE=redis，请同步设置 REDIS_HEALTH_ENABLED=true
 management:
   health:
     redis:
-      enabled: ${REDIS_HEALTH_ENABLED:true}
+      enabled: ${REDIS_HEALTH_ENABLED:false}
 
 # 应用生产期差异配置
 application:
@@ -31,8 +31,8 @@ application:
       public-key: ${SM2_PUBLIC_KEY:}
       private-key: ${SM2_PRIVATE_KEY:}
   cache:
-    # 生产环境默认使用 Redis 分布式缓存与限流
-    type: ${CACHE_TYPE:redis}
+    # 单实例生产默认使用 Caffeine，多实例或需共享缓存时通过 CACHE_TYPE=redis 切换
+    type: ${CACHE_TYPE:caffeine}
   upload:
     # 生产对外访问基础地址（如 https://api.example.com），未配置时返回相对路径
     host: ${UPLOAD_HOST:}

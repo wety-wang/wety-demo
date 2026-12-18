@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 生产环境结构化 JSON 日志配置（通过 -Dlogging.config=classpath:log4j-json.xml 按需启用，便于 ELK / Loki 采集） -->
+<configuration monitorInterval="30">
+  <appenders>
+    <Console name="Console" target="SYSTEM_OUT">
+      <JsonLayout complete="false" compact="true" eventEol="true" properties="true" stacktraceAsString="true"/>
+      <ThresholdFilter level="info" onMatch="ACCEPT" onMismatch="DENY"/>
+    </Console>
+
+    <RollingFile name="RollingFile" fileName="./logs/info.json.log" filePattern="./logs/info-%d{yyyy-MM-dd}-%i.json.log">
+      <ThresholdFilter level="info" onMatch="ACCEPT" onMismatch="DENY"/>
+      <JsonLayout complete="false" compact="true" eventEol="true" properties="true" stacktraceAsString="true"/>
+      <Policies>
+        <TimeBasedTriggeringPolicy interval="1" modulate="true"/>
+        <SizeBasedTriggeringPolicy size="100MB"/>
+      </Policies>
+      <DefaultRolloverStrategy max="30"/>
+    </RollingFile>
+
+    <RollingFile name="RollingFileError" fileName="./logs/error.json.log" filePattern="./logs/error-%d{yyyy-MM-dd}-%i.json.log">
+      <ThresholdFilter level="ERROR" onMatch="ACCEPT" onMismatch="DENY"/>
+      <JsonLayout complete="false" compact="true" eventEol="true" properties="true" stacktraceAsString="true"/>
+      <Policies>
+        <TimeBasedTriggeringPolicy interval="1" modulate="true"/>
+        <SizeBasedTriggeringPolicy size="100MB"/>
+      </Policies>
+      <DefaultRolloverStrategy max="30"/>
+    </RollingFile>
+  </appenders>
+
+  <loggers>
+    <root level="info">
+      <appender-ref ref="Console"/>
+      <appender-ref ref="RollingFile"/>
+      <appender-ref ref="RollingFileError"/>
+    </root>
+  </loggers>
+</configuration>

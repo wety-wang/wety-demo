@@ -16,6 +16,7 @@ import com.wety.demo.module.common.dto.LoginDTO;
 import com.wety.demo.module.common.dto.UpdateProfileDTO;
 import com.wety.demo.module.common.vo.AccountVo;
 import com.wety.demo.module.common.vo.CaptchaVO;
+import com.wety.demo.module.notice.service.NoticeSseBroker;
 import com.wety.demo.module.system.service.SysConfigService;
 import com.wety.demo.module.user.service.UserService;
 import com.wety.demo.module.user.vo.AccountDetailVO;
@@ -30,10 +31,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -44,6 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -71,11 +78,15 @@ class LoginServiceTest {
     @Mock
     private UserService userService;
 
+    @Mock
+    private NoticeSseBroker noticeSseBroker;
+
     @Spy
     private CacheManager cacheManager = new ConcurrentMapCacheManager(
             CacheConfiguration.CACHE_CAPTCHA,
             CacheConfiguration.CACHE_AUTH_SESSION,
-            CacheConfiguration.CACHE_LOGIN_FAIL_COUNT
+            CacheConfiguration.CACHE_LOGIN_FAIL_COUNT,
+            CacheConfiguration.CACHE_KICKED_SESSION
     );
 
     @Spy
@@ -92,6 +103,8 @@ class LoginServiceTest {
         captchaCache.clear();
         cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).clear();
         cacheManager.getCache(CacheConfiguration.CACHE_LOGIN_FAIL_COUNT).clear();
+        cacheManager.getCache(CacheConfiguration.CACHE_KICKED_SESSION).clear();
+        ReflectionTestUtils.setField(loginService, "allowConcurrentSession", false);
         lenient().when(sysConfigService.getBooleanValue(SysConfigService.KEY_LOGIN_CAPTCHA_ENABLED, true))
                 .thenReturn(true);
         lenient().when(sysConfigService.getIntValue(SysConfigService.KEY_PASSWORD_MIN_LENGTH, 6, 6, 32))
@@ -100,6 +113,7 @@ class LoginServiceTest {
 
     @AfterEach
     void tearDown() {
+        RequestContextHolder.resetRequestAttributes();
         AppThreadLocal.getInstance().removeBinding();
     }
 
@@ -183,8 +197,8 @@ class LoginServiceTest {
         validAttempt.setCheckCode("1234");
         validAttempt.setCaptchaKey("k-7");
 
-        when(accountSessionEntityRepository.findFirstByAccountCodeOrderByIdDesc("acc-1"))
-                .thenReturn(Optional.empty());
+        when(accountSessionEntityRepository.findAllByAccountCode("acc-1"))
+                .thenReturn(Collections.emptyList());
 
         AccountVo vo = loginService.login(validAttempt);
         assertNotNull(vo);
@@ -218,13 +232,13 @@ class LoginServiceTest {
         shortPassDto.setNewPassword(SM2Utils.encrypt("123"));
         assertThrows(CustomException.class, () -> loginService.editPassword(shortPassDto));
 
-        // 3. 合法新密码应更新密码并清理会话缓存与 DB
+        // 3. 合法新密码应更新密码并清理该账号全部会话缓存与 DB
         AccountSessionEntity session = new AccountSessionEntity();
         session.setAccountCode("acc-1");
         session.setToken("tok-1");
         cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).put("tok-1", "cached");
-        when(accountSessionEntityRepository.findFirstByAccountCodeOrderByIdDesc("acc-1"))
-                .thenReturn(Optional.of(session));
+        when(accountSessionEntityRepository.findAllByAccountCode("acc-1"))
+                .thenReturn(List.of(session));
 
         EditPasswordDTO validDto = new EditPasswordDTO();
         validDto.setCurrentPassword(SM2Utils.encrypt("OldPass123"));
@@ -232,7 +246,7 @@ class LoginServiceTest {
         loginService.editPassword(validDto);
 
         verify(accountEntityRepository).updatePasswordByCode(any(String.class), eq("acc-1"));
-        verify(accountSessionEntityRepository).delete(session);
+        verify(accountSessionEntityRepository).deleteByAccountCode("acc-1");
         assertNull(cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).get("tok-1"));
     }
 
@@ -252,8 +266,8 @@ class LoginServiceTest {
 
         when(accountEntityRepository.findByLoginNameAndDeleted("bob", GlobalConst.NOT))
                 .thenReturn(Optional.of(account));
-        when(accountSessionEntityRepository.findFirstByAccountCodeOrderByIdDesc("acc-2"))
-                .thenReturn(Optional.empty());
+        when(accountSessionEntityRepository.findAllByAccountCode("acc-2"))
+                .thenReturn(Collections.emptyList());
 
         LoginDTO dto = new LoginDTO();
         dto.setLoginName("bob");
@@ -304,8 +318,8 @@ class LoginServiceTest {
 
         // 未注入 SysConfigService 时应优雅兜底到默认 6 位
         ReflectionTestUtils.setField(loginService, "sysConfigService", null);
-        when(accountSessionEntityRepository.findFirstByAccountCodeOrderByIdDesc("acc-1"))
-                .thenReturn(Optional.empty());
+        when(accountSessionEntityRepository.findAllByAccountCode("acc-1"))
+                .thenReturn(Collections.emptyList());
         EditPasswordDTO fallbackValid = new EditPasswordDTO();
         fallbackValid.setCurrentPassword(SM2Utils.encrypt("OldPass123"));
         fallbackValid.setNewPassword(SM2Utils.encrypt("Pass1234"));
@@ -333,8 +347,8 @@ class LoginServiceTest {
         session.setAccountCode("acc-profile");
         session.setToken("tok-profile");
         cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).put("tok-profile", "cachedSession");
-        when(accountSessionEntityRepository.findFirstByAccountCodeOrderByIdDesc("acc-profile"))
-                .thenReturn(Optional.of(session));
+        when(accountSessionEntityRepository.findAllByAccountCode("acc-profile"))
+                .thenReturn(List.of(session));
 
         when(userService.queryAccount()).thenAnswer(invocation -> {
             AccountEntity threadLocalAccount = AppThreadLocal.getInstance().getCurrentAccount();
@@ -353,5 +367,90 @@ class LoginServiceTest {
         assertEquals("13900139000", detail.getPhoneNumber());
         assertEquals("New Name", AppThreadLocal.getInstance().getCurrentAccount().getUserName());
         assertNull(cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).get("tok-profile"));
+    }
+
+    @Test
+    void login_singleSessionMode_shouldKickOldTokenAndMarkKickedCache() {
+        when(sysConfigService.getBooleanValue(SysConfigService.KEY_LOGIN_CAPTCHA_ENABLED, true))
+                .thenReturn(false);
+
+        AccountEntity account = new AccountEntity();
+        account.setCode("acc-kick");
+        account.setLoginName("kicker");
+        account.setUserName("Kicker");
+        account.setPassword(passwordEncoder.encode("RightPass1"));
+        account.setDisabled(GlobalConst.NOT);
+        account.setDeleted(GlobalConst.NOT);
+        account.setSuperAdmin(GlobalConst.NOT);
+
+        AccountSessionEntity oldSession = new AccountSessionEntity();
+        oldSession.setAccountCode("acc-kick");
+        oldSession.setToken("old-tok-1");
+        cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).put("old-tok-1", "cached");
+
+        when(accountEntityRepository.findByLoginNameAndDeleted("kicker", GlobalConst.NOT))
+                .thenReturn(Optional.of(account));
+        when(accountSessionEntityRepository.findAllByAccountCode("acc-kick"))
+                .thenReturn(List.of(oldSession));
+
+        LoginDTO dto = new LoginDTO();
+        dto.setLoginName("kicker");
+        dto.setPassword(SM2Utils.encrypt("RightPass1"));
+
+        AccountVo vo = loginService.login(dto);
+        assertNotNull(vo.getToken());
+        verify(accountSessionEntityRepository).deleteByAccountCode("acc-kick");
+        verify(noticeSseBroker).pushSessionInvalidated(eq("old-tok-1"), any(String.class));
+        assertNull(cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).get("old-tok-1"));
+        assertEquals("1", cacheManager.getCache(CacheConfiguration.CACHE_KICKED_SESSION).get("old-tok-1", String.class));
+    }
+
+    @Test
+    void login_concurrentSessionMode_shouldPreservePreviousAndLogoutCurrentOnly() {
+        ReflectionTestUtils.setField(loginService, "allowConcurrentSession", true);
+        when(sysConfigService.getBooleanValue(SysConfigService.KEY_LOGIN_CAPTCHA_ENABLED, true))
+                .thenReturn(false);
+
+        AccountEntity account = new AccountEntity();
+        account.setCode("acc-multi");
+        account.setLoginName("multi");
+        account.setUserName("Multi");
+        account.setPassword(passwordEncoder.encode("RightPass1"));
+        account.setDisabled(GlobalConst.NOT);
+        account.setDeleted(GlobalConst.NOT);
+        account.setSuperAdmin(GlobalConst.NOT);
+
+        when(accountEntityRepository.findByLoginNameAndDeleted("multi", GlobalConst.NOT))
+                .thenReturn(Optional.of(account));
+
+        LoginDTO dto = new LoginDTO();
+        dto.setLoginName("multi");
+        dto.setPassword(SM2Utils.encrypt("RightPass1"));
+
+        AccountVo vo = loginService.login(dto);
+        assertNotNull(vo.getToken());
+        verify(accountSessionEntityRepository, never()).deleteByAccountCode("acc-multi");
+        verify(noticeSseBroker, never()).pushSessionInvalidated(any(String.class), any(String.class));
+
+        // 退出当前请求携带的 Token 时，仅清理当前会话记录，不按 accountCode 全部清理
+        AccountSessionEntity currentSession = new AccountSessionEntity();
+        currentSession.setAccountCode("acc-multi");
+        currentSession.setToken("tok-device-2");
+        cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).put("tok-device-2", "cached-2");
+        cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).put("tok-device-1", "cached-1");
+
+        AppThreadLocal.getInstance().putCurrentAccount(account);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer tok-device-2");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        when(accountSessionEntityRepository.findFirstByTokenOrderByIdDesc("tok-device-2"))
+                .thenReturn(Optional.of(currentSession));
+
+        loginService.logout();
+
+        verify(accountSessionEntityRepository).delete(currentSession);
+        verify(accountSessionEntityRepository, never()).deleteByAccountCode("acc-multi");
+        assertNull(cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).get("tok-device-2"));
+        assertNotNull(cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).get("tok-device-1"));
     }
 }

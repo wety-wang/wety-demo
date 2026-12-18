@@ -3,12 +3,14 @@ package com.wety.demo.common.entity;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.SQLRestriction;
 import java.util.Date;
 
 /**
  * @author wety
  */
 @Entity(name = "role")
+@SQLRestriction("deleted = 0")
 public class RoleEntity {
 
     @Schema(description = "数据主键，修改操作时必须带着", example = "1")

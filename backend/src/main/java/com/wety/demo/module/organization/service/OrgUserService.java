@@ -43,11 +43,13 @@ import com.wety.demo.module.organization.vo.OrgUserInfoVO;
 import com.wety.demo.module.system.service.OnlineSessionService;
 import com.wety.demo.module.system.service.SysConfigService;
 import com.wety.demo.module.user.constant.AccountTypeConst;
+import com.wety.demo.module.user.service.PermissionService;
+import com.wety.demo.common.response.PageResult;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -144,6 +146,9 @@ public class OrgUserService {
     @Resource
     private SysDictService sysDictService;
 
+    @Autowired(required = false)
+    private PermissionService permissionService;
+
     /**
      * 分页查询用户列表（受数据权限引擎自动过滤）。
      *
@@ -151,7 +156,7 @@ public class OrgUserService {
      * @return 用户分页结果（批量回填主部门、岗位及角色名称）
      */
     @DataScope(deptField = "primaryDeptCode", userField = "code")
-    public Page<OrgUserInfoVO> listPageable(OrgUserPageQueryDTO queryDTO) {
+    public PageResult<OrgUserInfoVO> listPageable(OrgUserPageQueryDTO queryDTO) {
         Pageable pageable = queryDTO.getPageableWithDefault(
                 ALLOWED_SORT_COLUMNS,
                 new Sort.Order(Sort.Direction.DESC, GlobalConst.SORT_CREATE_TIME),
@@ -187,7 +192,7 @@ public class OrgUserService {
             List<String> posAccountCodes = accountPositionLinkEntityRepository
                     .findDistinctAccountCodesByPositionCodeAndDeleted(queryDTO.getPositionCode().trim(), GlobalConst.NOT);
             if (CollectionUtils.isEmpty(posAccountCodes)) {
-                return Page.empty(pageable);
+                return PageResult.empty(pageable);
             }
             filteredAccountCodes = new LinkedHashSet<>(posAccountCodes);
         }
@@ -195,14 +200,14 @@ public class OrgUserService {
             List<String> roleAccountCodes = accountRoleLinkEntityRepository
                     .findDistinctAccountCodesByRoleCode(queryDTO.getRoleCode().trim());
             if (CollectionUtils.isEmpty(roleAccountCodes)) {
-                return Page.empty(pageable);
+                return PageResult.empty(pageable);
             }
             if (filteredAccountCodes == null) {
                 filteredAccountCodes = new LinkedHashSet<>(roleAccountCodes);
             } else {
                 filteredAccountCodes.retainAll(roleAccountCodes);
                 if (filteredAccountCodes.isEmpty()) {
-                    return Page.empty(pageable);
+                    return PageResult.empty(pageable);
                 }
             }
         }
@@ -212,7 +217,7 @@ public class OrgUserService {
 
         Page<AccountEntity> entityPage = accountEntityRepository.findAll(criteria, pageable);
         List<OrgUserInfoVO> voList = batchConvertToVOs(entityPage.getContent());
-        return new PageImpl<>(voList, pageable, entityPage.getTotalElements());
+        return PageResult.of(entityPage, voList);
     }
 
     /**
@@ -477,6 +482,9 @@ public class OrgUserService {
     }
 
     private void invalidateUserSessions(String accountCode) {
+        if (permissionService != null) {
+            permissionService.evictAccountPermission(accountCode);
+        }
         if (onlineSessionService != null) {
             onlineSessionService.invalidateByAccountCode(accountCode);
             return;
@@ -664,6 +672,9 @@ public class OrgUserService {
 
         Set<String> normalizedCodes = normalizeCodeList(roleCodes);
         if (normalizedCodes.isEmpty()) {
+            if (permissionService != null) {
+                permissionService.evictAccountPermission(accountCode);
+            }
             return;
         }
         List<RoleEntity> validRoles = roleEntityRepository.findByCodeInAndDeleted(normalizedCodes, GlobalConst.NOT);
@@ -679,6 +690,9 @@ public class OrgUserService {
             links.add(link);
         }
         accountRoleLinkEntityRepository.saveAll(links);
+        if (permissionService != null) {
+            permissionService.evictAccountPermission(accountCode);
+        }
     }
 
     /**
@@ -857,7 +871,7 @@ public class OrgUserService {
         while (pageNum <= 25) {
             safeQuery.setPageNumber(pageNum);
             safeQuery.setPageSize(200);
-            Page<OrgUserInfoVO> page = listPageable(safeQuery);
+            PageResult<OrgUserInfoVO> page = listPageable(safeQuery);
             for (OrgUserInfoVO vo : page.getContent()) {
                 String statusKey = String.valueOf(vo.getDisabled());
                 String label = statusMap.getOrDefault(statusKey, Integer.valueOf(1).equals(vo.getDisabled()) ? "禁用" : "正常");

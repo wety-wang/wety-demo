@@ -5,22 +5,26 @@ import com.wety.demo.common.entity.AccountEntityRepository;
 import com.wety.demo.common.entity.AccountSessionEntity;
 import com.wety.demo.common.entity.AccountSessionEntityRepository;
 import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.common.response.PageResult;
 import com.wety.demo.core.config.CacheConfiguration;
+import com.wety.demo.module.notice.service.NoticeSseBroker;
 import com.wety.demo.module.system.dto.OnlineSessionPageQueryDTO;
 import com.wety.demo.module.system.vo.OnlineSessionVO;
 import com.wety.demo.module.user.support.AuthenticationCheckerImpl;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -54,13 +58,16 @@ public class OnlineSessionService {
     @Resource
     private CacheManager cacheManager;
 
+    @Autowired(required = false)
+    private NoticeSseBroker noticeSseBroker;
+
     /**
      * 分页查询当前有效在线会话。
      *
      * @param queryDTO 查询条件
      * @return 在线会话分页结果
      */
-    public Page<OnlineSessionVO> listPageable(OnlineSessionPageQueryDTO queryDTO) {
+    public PageResult<OnlineSessionVO> listPageable(OnlineSessionPageQueryDTO queryDTO) {
         OnlineSessionPageQueryDTO safeQuery = queryDTO != null ? queryDTO : new OnlineSessionPageQueryDTO();
         safeQuery.setLoginName(StringUtils.trimToNull(safeQuery.getLoginName()));
         safeQuery.setUserName(StringUtils.trimToNull(safeQuery.getUserName()));
@@ -106,7 +113,7 @@ public class OnlineSessionService {
                 })
                 .toList();
 
-        return new PageImpl<>(records, pageable, page.getTotalElements());
+        return PageResult.of(page, records);
     }
 
     /**
@@ -129,6 +136,10 @@ public class OnlineSessionService {
 
         evictSessionCache(session.getToken());
         accountSessionEntityRepository.delete(session);
+        if (noticeSseBroker != null && StringUtils.isNotBlank(session.getToken())) {
+            String targetToken = session.getToken();
+            runAfterCommit(() -> noticeSseBroker.pushSessionInvalidated(targetToken, "您已被管理员强制下线，请重新登录！"));
+        }
     }
 
     /**
@@ -148,6 +159,22 @@ public class OnlineSessionService {
             }
         }
         accountSessionEntityRepository.deleteByAccountCode(accountCode);
+        if (noticeSseBroker != null) {
+            runAfterCommit(() -> noticeSseBroker.pushAccountInvalidated(accountCode, "当前账号已被禁用或会话失效，请重新登录！"));
+        }
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+            return;
+        }
+        action.run();
     }
 
     /**

@@ -160,7 +160,7 @@ CREATE TABLE `account_session`
     `update_time`  datetime   NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '修改时间',
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_account_session_code` (`code`) USING BTREE,
-    UNIQUE KEY `uk_account_code` (`account_code`) USING BTREE,
+    KEY `idx_account_session_account_code` (`account_code`) USING BTREE,
     KEY `idx_account_session_token` (`token`(64)) USING BTREE
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
@@ -472,7 +472,8 @@ CREATE TABLE `sys_job`
   COLLATE = utf8mb4_general_ci COMMENT ='定时任务配置表';
 
 INSERT INTO `sys_job` (`code`, `job_name`, `job_group`, `bean_name`, `method_name`, `method_params`, `cron_expression`, `status`, `concurrent`, `remark`, `deleted`)
-VALUES ('job-clean-expired-session', '清理过期会话', 'SYSTEM', 'sessionCleanupJobTask', 'cleanExpiredSessions', NULL, '0 0 3 * * ?', 1, 0, '每日凌晨3点自动清理数据库中已过期的在线会话记录', 0);
+VALUES ('job-clean-expired-session', '清理过期会话', 'SYSTEM', 'sessionCleanupJobTask', 'cleanExpiredSessions', NULL, '0 0 3 * * ?', 1, 0, '每日凌晨3点自动清理数据库中已过期的在线会话记录', 0),
+       ('job-clean-orphan-files', '清理孤儿临时文件', 'SYSTEM', 'orphanFileCleanupJobTask', 'cleanOrphanFiles', '24', '0 30 3 * * ?', 0, 0, '清理超过指定小时数（默认24小时）未绑定业务归属的临时上传文件', 0);
 
 DROP TABLE IF EXISTS `sys_job_log`;
 CREATE TABLE `sys_job_log`

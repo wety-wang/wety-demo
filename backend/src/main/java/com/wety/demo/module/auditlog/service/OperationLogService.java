@@ -8,6 +8,7 @@ import com.wety.demo.common.entity.LoginAuditLogEntityRepository;
 import com.wety.demo.common.entity.OperationAuditLogEntity;
 import com.wety.demo.common.entity.OperationAuditLogEntityRepository;
 import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.common.response.PageResult;
 import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.datascope.DataScope;
 import com.wety.demo.module.auditlog.dto.OperationLogAddDTO;
@@ -74,7 +75,7 @@ public class OperationLogService {
      * @return 操作日志分页数据
      */
     @DataScope(deptField = "deptCode", userField = "accountCode")
-    public Page<OperationLogInfoVO> listOperationLogPageable(OperationLogPageQueryDTO queryDTO) {
+    public PageResult<OperationLogInfoVO> listOperationLogPageable(OperationLogPageQueryDTO queryDTO) {
         List<Date> operationTimes = queryDTO.getOperationTime();
         if (!CollectionUtils.isEmpty(operationTimes)) {
             if (operationTimes.size() != 2 || operationTimes.get(0) == null || operationTimes.get(1) == null) {
@@ -90,7 +91,7 @@ public class OperationLogService {
         );
         Page<OperationAuditLogEntity> entityPage = operationAuditLogEntityRepository.findAll(queryDTO, pageable);
         Map<String, String> deptNameMap = loadDeptNameMap(entityPage.getContent());
-        return entityPage.map(entity -> {
+        return PageResult.of(entityPage, entity -> {
             OperationLogInfoVO vo = new OperationLogInfoVO(entity);
             if (StringUtils.isNotBlank(entity.getDeptCode())) {
                 vo.setDeptName(deptNameMap.get(entity.getDeptCode()));
@@ -113,7 +114,7 @@ public class OperationLogService {
         while (pageNum <= 25) {
             safeQuery.setPageNumber(pageNum);
             safeQuery.setPageSize(200);
-            Page<OperationLogInfoVO> page = listOperationLogPageable(safeQuery);
+            PageResult<OperationLogInfoVO> page = listOperationLogPageable(safeQuery);
             for (OperationLogInfoVO vo : page.getContent()) {
                 rows.add(OperationLogExportExcelVO.from(vo));
             }

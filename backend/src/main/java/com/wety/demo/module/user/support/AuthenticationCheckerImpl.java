@@ -119,7 +119,10 @@ public class AuthenticationCheckerImpl implements AuthenticationChecker<AccountE
      * @param request HTTP 请求
      * @return 提取到的 Token，缺失时返回 null
      */
-    String extractToken(HttpServletRequest request) {
+    public static String resolveToken(HttpServletRequest request) {
+        if (request == null) {
+            return null;
+        }
         String header = request.getHeader(AUTHORIZATION_HEADER);
         if (StringUtils.isBlank(header)) {
             return null;
@@ -131,6 +134,16 @@ public class AuthenticationCheckerImpl implements AuthenticationChecker<AccountE
             return StringUtils.isBlank(token) ? null : token;
         }
         return trimmed;
+    }
+
+    /**
+     * 从 {@code Authorization} 请求头提取 Token（兼容 {@code Bearer <token>} 与裸 Token）。
+     *
+     * @param request HTTP 请求
+     * @return 提取到的 Token，缺失时返回 null
+     */
+    String extractToken(HttpServletRequest request) {
+        return resolveToken(request);
     }
 
     private boolean isSessionExpired(long lastUpdateTimeMillis, long now) {

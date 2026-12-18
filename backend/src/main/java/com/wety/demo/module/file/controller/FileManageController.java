@@ -13,7 +13,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import org.springframework.data.domain.Page;
+import com.wety.demo.common.response.PageResult;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -40,7 +40,7 @@ public class FileManageController {
     @PostMapping(value = "/listPageable")
     @Operation(summary = "分页查询文件资源")
     @Permission(code = "103-04-01", parentCode = "103-04-00", name = "查看文件列表", leafNode = GlobalConst.YES, order = 1)
-    public Page<GeneralResourceVO> listPageable(@Valid @RequestBody GeneralResourcePageQueryDTO queryDTO) {
+    public PageResult<GeneralResourceVO> listPageable(@Valid @RequestBody GeneralResourcePageQueryDTO queryDTO) {
         return generalResourceService.listPageable(queryDTO);
     }
 

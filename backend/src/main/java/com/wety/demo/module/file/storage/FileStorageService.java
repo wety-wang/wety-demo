@@ -1,8 +1,10 @@
 package com.wety.demo.module.file.storage;
 
+import com.wety.demo.common.exception.CustomException;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.InputStream;
+import java.time.Duration;
 
 /**
  * 文件存储抽象接口，隔离本地磁盘、对象存储等底层介质差异。
@@ -52,5 +54,37 @@ public interface FileStorageService {
      */
     default String bucketName() {
         return null;
+    }
+
+    /**
+     * 当前存储驱动是否支持预签名直传/直下 URL。
+     *
+     * @return true 表示支持
+     */
+    default boolean supportsPresignedUrl() {
+        return false;
+    }
+
+    /**
+     * 生成客户端直传对象的预签名 PUT URL。
+     *
+     * @param relativePath 规范化对象键
+     * @param contentType  预期 Content-Type
+     * @param ttl          签名有效期
+     * @return 预签名上传 URL
+     */
+    default String createPresignedPutUrl(String relativePath, String contentType, Duration ttl) {
+        throw new CustomException("当前文件存储模式不支持预签名直传", 400);
+    }
+
+    /**
+     * 生成客户端安全下载对象的预签名 GET URL。
+     *
+     * @param relativePath 规范化对象键
+     * @param ttl          签名有效期
+     * @return 预签名下载 URL
+     */
+    default String createPresignedGetUrl(String relativePath, Duration ttl) {
+        throw new CustomException("当前文件存储模式不支持预签名下载", 400);
     }
 }

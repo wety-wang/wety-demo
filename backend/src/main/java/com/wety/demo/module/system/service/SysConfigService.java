@@ -5,6 +5,7 @@ import com.wety.demo.common.entity.AccountEntity;
 import com.wety.demo.common.entity.SysConfigEntity;
 import com.wety.demo.common.entity.SysConfigEntityRepository;
 import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.common.response.PageResult;
 import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.config.CacheConfiguration;
 import com.wety.demo.core.misc.AppThreadLocal;
@@ -75,7 +76,7 @@ public class SysConfigService {
      * @param queryDTO 查询参数
      * @return 系统参数分页结果
      */
-    public Page<SysConfigVO> listPageable(SysConfigPageQueryDTO queryDTO) {
+    public PageResult<SysConfigVO> listPageable(SysConfigPageQueryDTO queryDTO) {
         queryDTO.setConfigKey(StringUtils.trimToNull(queryDTO.getConfigKey()));
         queryDTO.setConfigName(StringUtils.trimToNull(queryDTO.getConfigName()));
         queryDTO.setConfigType(StringUtils.trimToNull(queryDTO.getConfigType()));
@@ -86,7 +87,7 @@ public class SysConfigService {
                 new Sort.Order(Sort.Direction.DESC, GlobalConst.SORT_CREATE_TIME),
                 new Sort.Order(Sort.Direction.DESC, "id")
         );
-        return sysConfigEntityRepository.findAll(queryDTO, pageable).map(SysConfigVO::new);
+        return PageResult.of(sysConfigEntityRepository.findAll(queryDTO, pageable), SysConfigVO::new);
     }
 
     /**

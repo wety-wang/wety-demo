@@ -1,21 +1,30 @@
 package com.wety.demo.module.user.service;
 
 import com.wety.demo.common.constant.GlobalConst;
+import com.wety.demo.common.entity.AccountEntity;
+import com.wety.demo.common.entity.AccountRoleLinkEntityRepository;
 import com.wety.demo.common.entity.RoleEntity;
 import com.wety.demo.common.entity.RoleEntityRepository;
 import com.wety.demo.common.entity.RolePermissionLinkEntityRepository;
 import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.core.config.CacheConfiguration;
+import com.wety.demo.module.user.constant.AccountTypeConst;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.List;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -33,6 +42,9 @@ class PermissionServiceTest {
 
     @Mock
     private RoleService roleService;
+
+    @Mock
+    private AccountRoleLinkEntityRepository accountRoleLinkEntityRepository;
 
     @InjectMocks
     private PermissionService permissionService;
@@ -59,5 +71,39 @@ class PermissionServiceTest {
         verify(rolePermissionLinkEntityRepository).deleteByRoleCode("r-1");
         verify(rolePermissionLinkEntityRepository).flush();
         verify(rolePermissionLinkEntityRepository, never()).save(any());
+    }
+
+    @Test
+    void listAccountPermission_shouldCacheAndEvictWhenRolePermissionsUpdated() {
+        ConcurrentMapCacheManager cacheManager = new ConcurrentMapCacheManager(CacheConfiguration.CACHE_ACCOUNT_PERMISSION);
+        ReflectionTestUtils.setField(permissionService, "cacheManager", cacheManager);
+
+        AccountEntity normalUser = new AccountEntity();
+        normalUser.setCode("acc-normal");
+        normalUser.setType(AccountTypeConst.NORMAL);
+        normalUser.setSuperAdmin(GlobalConst.NOT);
+
+        when(roleService.listAllRoleCode("acc-normal")).thenReturn(List.of("r-1"));
+        when(rolePermissionLinkEntityRepository.findPermissionCodesByRoleCodeIn(List.of("r-1")))
+                .thenReturn(List.of("101-01-01", "101-01-01"));
+
+        // 首次查询走数据库，第二次应命中缓存不再查库
+        List<String> first = permissionService.listAccountPermission(normalUser);
+        List<String> second = permissionService.listAccountPermission(normalUser);
+        assertEquals(List.of("101-01-01"), first);
+        assertEquals(List.of("101-01-01"), second);
+        verify(roleService, times(1)).listAllRoleCode("acc-normal");
+
+        // 修改角色权限后应主动淘汰关联账号权限缓存
+        RoleEntity role = new RoleEntity();
+        role.setCode("r-1");
+        when(roleEntityRepository.findByCodeAndDeleted("r-1", GlobalConst.NOT)).thenReturn(Optional.of(role));
+        when(accountRoleLinkEntityRepository.findDistinctAccountCodesByRoleCode("r-1"))
+                .thenReturn(List.of("acc-normal"));
+
+        permissionService.saveRolePermissions("r-1", null);
+
+        permissionService.listAccountPermission(normalUser);
+        verify(roleService, times(2)).listAllRoleCode("acc-normal");
     }
 }

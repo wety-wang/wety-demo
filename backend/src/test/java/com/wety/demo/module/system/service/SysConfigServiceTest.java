@@ -22,7 +22,7 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
-import org.springframework.data.domain.Page;
+import com.wety.demo.common.response.PageResult;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 
@@ -80,7 +80,7 @@ class SysConfigServiceTest {
         queryDTO.setConfigKey(" sys.site ");
         queryDTO.setDeleted(GlobalConst.YESI);
 
-        Page<SysConfigVO> result = sysConfigService.listPageable(queryDTO);
+        PageResult<SysConfigVO> result = sysConfigService.listPageable(queryDTO);
 
         assertEquals(GlobalConst.NOT, queryDTO.getDeleted());
         assertEquals("sys.site", queryDTO.getConfigKey());

@@ -2,6 +2,7 @@ package com.wety.demo.module.common.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.common.response.PageResult;
 import com.wety.demo.core.http.GlobalExceptionHandler;
 import com.wety.demo.core.http.GlobalResponseBodyAdvice;
 import com.wety.demo.core.misc.AppThreadLocal;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 
 import java.util.List;
 
@@ -71,6 +73,17 @@ class GlobalResponseBodyAdviceAndExceptionHandlerTest {
                 .andExpect(jsonPath("$.data.pageable.totalRow").value(1))
                 .andExpect(jsonPath("$.data.pageable.totalPages").value(1))
                 .andExpect(jsonPath("$.data.pageable.numberOfElements").value(1));
+
+        mockMvc.perform(get("/bac/dummy/pageResult"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("200"))
+                .andExpect(jsonPath("$.data.content[0]").value("item2"))
+                .andExpect(jsonPath("$.data.pageable.pageSize").value(10))
+                .andExpect(jsonPath("$.data.pageable.pageNumber").value(0))
+                .andExpect(jsonPath("$.data.pageable.totalRow").value(1))
+                .andExpect(jsonPath("$.data.pageable.totalPages").value(1))
+                .andExpect(jsonPath("$.data.pageable.numberOfElements").value(1))
+                .andExpect(jsonPath("$.data.totalElements").doesNotExist());
     }
 
     @Test
@@ -94,6 +107,12 @@ class GlobalResponseBodyAdviceAndExceptionHandlerTest {
                 .andExpect(jsonPath("$.code").value("500"))
                 .andExpect(jsonPath("$.message").value("系统繁忙，请稍后重试"))
                 .andExpect(content().string(not(containsString("jdbc://secret-db"))));
+
+        // SSE 客户端断连异步异常应被静默吸收，不写出 ResponseResult JSON
+        mockMvc.perform(get("/bac/dummy/sseDisconnect")
+                        .accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(status().isOk())
+                .andExpect(content().string(""));
     }
 
     @RestController
@@ -110,6 +129,11 @@ class GlobalResponseBodyAdviceAndExceptionHandlerTest {
             return new PageImpl<>(List.of("item1"), PageRequest.of(0, 10), 1);
         }
 
+        @GetMapping("/pageResult")
+        public PageResult<String> pageResult() {
+            return PageResult.of(new PageImpl<>(List.of("item2"), PageRequest.of(0, 10), 1));
+        }
+
         @PostMapping("/validate")
         public String validate(@Valid @RequestBody DummyDto dto) {
             return dto.getName();
@@ -123,6 +147,11 @@ class GlobalResponseBodyAdviceAndExceptionHandlerTest {
         @GetMapping("/sysError")
         public String sysError() {
             throw new RuntimeException("jdbc://secret-db connection leak");
+        }
+
+        @GetMapping(value = "/sseDisconnect", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+        public void sseDisconnect() throws AsyncRequestNotUsableException {
+            throw new AsyncRequestNotUsableException("Broken pipe");
         }
     }
 

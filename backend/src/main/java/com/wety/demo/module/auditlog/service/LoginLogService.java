@@ -8,6 +8,7 @@ import com.wety.demo.common.entity.DeptEntityRepository;
 import com.wety.demo.common.entity.LoginAuditLogEntity;
 import com.wety.demo.common.entity.LoginAuditLogEntityRepository;
 import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.common.response.PageResult;
 import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.datascope.DataScope;
 import com.wety.demo.core.misc.AppThreadLocal;
@@ -69,7 +70,7 @@ public class LoginLogService {
      * @return 登录日志分页数据
      */
     @DataScope(deptField = "deptCode", userField = "accountCode")
-    public Page<LoginLogInfoVO> listLoginLogPageable(LoginLogPageQueryDTO queryDTO) {
+    public PageResult<LoginLogInfoVO> listLoginLogPageable(LoginLogPageQueryDTO queryDTO) {
         List<Date> operationTimes = queryDTO.getOperationTime();
         if (!CollectionUtils.isEmpty(operationTimes)) {
             if (operationTimes.size() != 2 || operationTimes.get(0) == null || operationTimes.get(1) == null) {
@@ -85,7 +86,7 @@ public class LoginLogService {
         );
         Page<LoginAuditLogEntity> entityPage = loginAuditLogEntityRepository.findAll(queryDTO, pageable);
         Map<String, String> deptNameMap = loadDeptNameMap(entityPage.getContent());
-        return entityPage.map(entity -> {
+        return PageResult.of(entityPage, entity -> {
             LoginLogInfoVO vo = new LoginLogInfoVO(entity);
             if (StringUtils.isNotBlank(entity.getDeptCode())) {
                 vo.setDeptName(deptNameMap.get(entity.getDeptCode()));
@@ -108,7 +109,7 @@ public class LoginLogService {
         while (pageNum <= 25) {
             safeQuery.setPageNumber(pageNum);
             safeQuery.setPageSize(200);
-            Page<LoginLogInfoVO> page = listLoginLogPageable(safeQuery);
+            PageResult<LoginLogInfoVO> page = listLoginLogPageable(safeQuery);
             for (LoginLogInfoVO vo : page.getContent()) {
                 rows.add(LoginLogExportExcelVO.from(vo));
             }

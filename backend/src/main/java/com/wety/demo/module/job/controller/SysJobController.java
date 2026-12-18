@@ -20,7 +20,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import org.springframework.data.domain.Page;
+import com.wety.demo.common.response.PageResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -50,7 +50,7 @@ public class SysJobController {
     @PostMapping(value = "/listPageable")
     @Operation(summary = "分页查询定时任务")
     @Permission(code = "103-06-01", parentCode = "103-06-00", name = "查看定时任务", leafNode = GlobalConst.YES, order = 1)
-    public Page<SysJobVO> listPageable(@Valid @RequestBody SysJobPageQueryDTO queryDTO) {
+    public PageResult<SysJobVO> listPageable(@Valid @RequestBody SysJobPageQueryDTO queryDTO) {
         return sysJobService.listPageable(queryDTO);
     }
 
@@ -175,7 +175,7 @@ public class SysJobController {
     @PostMapping(value = "/log/listPageable")
     @Operation(summary = "分页查询定时任务执行日志")
     @Permission(code = "103-06-06", parentCode = "103-06-00", name = "查看任务执行日志", leafNode = GlobalConst.YES, order = 6)
-    public Page<SysJobLogVO> listLogPageable(@Valid @RequestBody SysJobLogPageQueryDTO queryDTO) {
+    public PageResult<SysJobLogVO> listLogPageable(@Valid @RequestBody SysJobLogPageQueryDTO queryDTO) {
         return sysJobService.listLogPageable(queryDTO);
     }
 }

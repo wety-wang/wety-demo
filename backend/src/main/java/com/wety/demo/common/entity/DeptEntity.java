@@ -8,6 +8,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.SQLRestriction;
 import java.io.Serializable;
 import java.util.Date;
 
@@ -18,6 +19,7 @@ import java.util.Date;
  */
 @Entity
 @Table(name = "dept")
+@SQLRestriction("deleted = 0")
 @Schema(description = "部门信息表")
 public class DeptEntity implements Serializable {
 

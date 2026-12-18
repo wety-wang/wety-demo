@@ -17,7 +17,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import org.springframework.data.domain.Page;
+import com.wety.demo.common.response.PageResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -51,7 +51,7 @@ public class SysConfigController {
             spelKeys = {"dto=queryDTO"},
             descriptionTemplate = "'查看系统参数列表'"
     )
-    public Page<SysConfigVO> listPageable(@Valid @RequestBody SysConfigPageQueryDTO queryDTO) {
+    public PageResult<SysConfigVO> listPageable(@Valid @RequestBody SysConfigPageQueryDTO queryDTO) {
         return sysConfigService.listPageable(queryDTO);
     }
 

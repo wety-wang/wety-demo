@@ -16,7 +16,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import org.springframework.data.domain.Page;
+import com.wety.demo.common.response.PageResult;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -43,7 +43,7 @@ public class SysNoticeController {
     @PostMapping(value = "/listPageable")
     @Operation(summary = "分页查询通知公告")
     @Permission(code = "103-05-01", parentCode = "103-05-00", name = "查看通知列表", leafNode = GlobalConst.YES, order = 1)
-    public Page<SysNoticeVO> listPageable(@Valid @RequestBody SysNoticePageQueryDTO queryDTO) {
+    public PageResult<SysNoticeVO> listPageable(@Valid @RequestBody SysNoticePageQueryDTO queryDTO) {
         return sysNoticeService.listPageable(queryDTO);
     }
 

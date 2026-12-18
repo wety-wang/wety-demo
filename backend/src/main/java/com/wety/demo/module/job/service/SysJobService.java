@@ -6,6 +6,7 @@ import com.wety.demo.common.entity.SysJobEntity;
 import com.wety.demo.common.entity.SysJobEntityRepository;
 import com.wety.demo.common.entity.SysJobLogEntityRepository;
 import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.common.response.PageResult;
 import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.job.dto.SysJobAddDTO;
@@ -61,7 +62,7 @@ public class SysJobService {
      * @param queryDTO 查询条件
      * @return 任务分页列表
      */
-    public Page<SysJobVO> listPageable(SysJobPageQueryDTO queryDTO) {
+    public PageResult<SysJobVO> listPageable(SysJobPageQueryDTO queryDTO) {
         SysJobPageQueryDTO safeQuery = queryDTO != null ? queryDTO : new SysJobPageQueryDTO();
         safeQuery.setJobName(StringUtils.trimToNull(safeQuery.getJobName()));
         safeQuery.setJobGroup(StringUtils.trimToNull(safeQuery.getJobGroup()));
@@ -73,7 +74,7 @@ public class SysJobService {
             safeQuery.setPageSize(10);
         }
         Pageable pageable = safeQuery.getPageableWithDefault(ALLOWED_JOB_SORT_COLUMNS, Sort.Order.desc("updateTime"));
-        return sysJobEntityRepository.findAll(safeQuery, pageable).map(SysJobVO::new);
+        return PageResult.of(sysJobEntityRepository.findAll(safeQuery, pageable), SysJobVO::new);
     }
 
     /**
@@ -205,7 +206,7 @@ public class SysJobService {
      * @param queryDTO 查询条件
      * @return 执行日志分页列表
      */
-    public Page<SysJobLogVO> listLogPageable(SysJobLogPageQueryDTO queryDTO) {
+    public PageResult<SysJobLogVO> listLogPageable(SysJobLogPageQueryDTO queryDTO) {
         SysJobLogPageQueryDTO safeQuery = queryDTO != null ? queryDTO : new SysJobLogPageQueryDTO();
         safeQuery.setJobCode(StringUtils.trimToNull(safeQuery.getJobCode()));
         if (safeQuery.getPageNumber() == null) {
@@ -215,7 +216,7 @@ public class SysJobService {
             safeQuery.setPageSize(10);
         }
         Pageable pageable = safeQuery.getPageableWithDefault(ALLOWED_LOG_SORT_COLUMNS, Sort.Order.desc("startTime"));
-        return sysJobLogEntityRepository.findAll(safeQuery, pageable).map(SysJobLogVO::new);
+        return PageResult.of(sysJobLogEntityRepository.findAll(safeQuery, pageable), SysJobLogVO::new);
     }
 
     /**

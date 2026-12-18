@@ -20,10 +20,14 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.time.Duration;
 
 /**
  * 基于 AWS S3 SDK v2 的对象存储实现（兼容 MinIO / 阿里云 OSS / 腾讯云 COS）。
@@ -38,6 +42,7 @@ public class S3FileStorageService implements FileStorageService {
 
     private final S3Properties properties;
     private volatile S3Client s3Client;
+    private volatile S3Presigner s3Presigner;
     private final boolean ownClient;
 
     @Autowired
@@ -127,6 +132,65 @@ public class S3FileStorageService implements FileStorageService {
         return StringUtils.trimToNull(properties.getBucket());
     }
 
+    @Override
+    public boolean supportsPresignedUrl() {
+        return true;
+    }
+
+    @Override
+    public String createPresignedPutUrl(String relativePath, String contentType, Duration ttl) {
+        String objectKey = normalizeSafeObjectKey(relativePath);
+        String bucket = requireBucket();
+        Duration effectiveTtl = clampPresignTtl(ttl);
+        try {
+            PutObjectRequest.Builder putBuilder = PutObjectRequest.builder()
+                    .bucket(bucket)
+                    .key(objectKey);
+            if (StringUtils.isNotBlank(contentType)) {
+                putBuilder.contentType(contentType.trim());
+            }
+            PutObjectPresignRequest presignRequest = PutObjectPresignRequest.builder()
+                    .signatureDuration(effectiveTtl)
+                    .putObjectRequest(putBuilder.build())
+                    .build();
+            return getPresigner().presignPutObject(presignRequest).url().toString();
+        } catch (CustomException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.error("生成 S3 预签名上传链接失败，bucket={}, objectKey={}", bucket, objectKey, ex);
+            throw new CustomException("生成预签名上传链接失败", 500);
+        }
+    }
+
+    @Override
+    public String createPresignedGetUrl(String relativePath, Duration ttl) {
+        String objectKey = normalizeSafeObjectKey(relativePath);
+        String bucket = requireBucket();
+        Duration effectiveTtl = clampPresignTtl(ttl);
+        try {
+            GetObjectRequest getObjectRequest = GetObjectRequest.builder()
+                    .bucket(bucket)
+                    .key(objectKey)
+                    .build();
+            GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
+                    .signatureDuration(effectiveTtl)
+                    .getObjectRequest(getObjectRequest)
+                    .build();
+            return getPresigner().presignGetObject(presignRequest).url().toString();
+        } catch (CustomException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.error("生成 S3 预签名下载链接失败，bucket={}, objectKey={}", bucket, objectKey, ex);
+            throw new CustomException("生成预签名下载链接失败", 500);
+        }
+    }
+
+    private Duration clampPresignTtl(Duration ttl) {
+        long seconds = ttl != null ? ttl.getSeconds() : 600L;
+        long clamped = Math.min(Math.max(seconds, 60L), 3600L);
+        return Duration.ofSeconds(clamped);
+    }
+
     /**
      * 规范化并校验对象键，拒绝空路径、空字节、绝对路径及 {@code ..} 路径穿越。
      */
@@ -176,10 +240,38 @@ public class S3FileStorageService implements FileStorageService {
         }
     }
 
+    private S3Presigner getPresigner() {
+        if (s3Presigner != null) {
+            return s3Presigner;
+        }
+        synchronized (this) {
+            if (s3Presigner == null) {
+                if (StringUtils.isBlank(properties.getAccessKey()) || StringUtils.isBlank(properties.getSecretKey())) {
+                    throw new CustomException("未配置 S3 AccessKey 或 SecretKey", 500);
+                }
+                S3Presigner.Builder builder = S3Presigner.builder()
+                        .region(Region.of(StringUtils.defaultIfBlank(properties.getRegion(), "us-east-1")))
+                        .credentialsProvider(StaticCredentialsProvider.create(
+                                AwsBasicCredentials.create(properties.getAccessKey().trim(), properties.getSecretKey().trim())))
+                        .serviceConfiguration(S3Configuration.builder()
+                                .pathStyleAccessEnabled(properties.isPathStyleAccess())
+                                .build());
+                if (StringUtils.isNotBlank(properties.getEndpoint())) {
+                    builder.endpointOverride(URI.create(properties.getEndpoint().trim()));
+                }
+                s3Presigner = builder.build();
+            }
+            return s3Presigner;
+        }
+    }
+
     @PreDestroy
     public void destroy() {
         if (ownClient && s3Client != null) {
             s3Client.close();
+        }
+        if (s3Presigner != null) {
+            s3Presigner.close();
         }
     }
 }

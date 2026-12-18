@@ -7,8 +7,11 @@ import com.wety.demo.common.entity.GeneralResourceEntityRepository;
 import com.wety.demo.common.exception.CustomException;
 import com.wety.demo.core.datascope.DataScopeChecker;
 import com.wety.demo.core.misc.AppThreadLocal;
+import com.wety.demo.module.file.dto.PresignUploadRequestDTO;
+import com.wety.demo.module.file.storage.FileStorageService;
 import com.wety.demo.module.file.storage.LocalFileStorageService;
 import com.wety.demo.module.file.vo.GeneralResourceVO;
+import com.wety.demo.module.file.vo.PresignedUrlVO;
 import com.wety.demo.module.user.constant.AccountTypeConst;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,7 +28,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
+import java.util.Date;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -192,5 +198,73 @@ class GeneralResourceServiceTest {
         assertThrows(CustomException.class,
                 () -> generalResourceService.rebindResource("biz-1", Arrays.asList("c1", "c2")));
         verify(generalResourceEntityRepository).updateToNullByOwnerCode("biz-1");
+    }
+
+    @Test
+    void cleanOrphanFiles_shouldSoftDeleteExpiredUnboundResourcesAndUnderlyingFiles() throws Exception {
+        Path orphanFile = tempDir.resolve("261218/orphan.png");
+        Files.createDirectories(orphanFile.getParent());
+        Files.write(orphanFile, PNG_BYTES);
+
+        GeneralResourceEntity orphan = new GeneralResourceEntity();
+        orphan.setCode("res-orphan");
+        orphan.setPath("261218/orphan.png");
+        orphan.setObjectKey("261218/orphan.png");
+        orphan.setDeleted(GlobalConst.NOT);
+        orphan.setCreateTime(new Date(System.currentTimeMillis() - 48 * 3600L * 1000L));
+
+        when(generalResourceEntityRepository.findAllByOwnerCodeIsNullAndDeletedAndCreateTimeBefore(
+                org.mockito.ArgumentMatchers.eq(GlobalConst.NOT), any(Date.class)))
+                .thenReturn(List.of(orphan));
+
+        int cleaned = generalResourceService.cleanOrphanFiles(24);
+        assertEquals(1, cleaned);
+        assertEquals(GlobalConst.YESI, orphan.getDeleted());
+        assertTrue(!Files.exists(orphanFile));
+        verify(generalResourceEntityRepository).save(orphan);
+    }
+
+    @Test
+    void presignUploadAndDownload_shouldRejectLocalAndWorkForS3Driver() {
+        PresignUploadRequestDTO request = new PresignUploadRequestDTO();
+        request.setFileName("report.pdf");
+        request.setContentType("application/pdf");
+        request.setFileSize(1024L);
+
+        // 本地存储驱动应明确提示不支持预签名直传
+        assertThrows(CustomException.class, () -> generalResourceService.createPresignedUpload(request));
+
+        // 切换为支持预签名的存储驱动后应完成白名单校验并生成预签名链接
+        FileStorageService presignDriver = org.mockito.Mockito.mock(FileStorageService.class);
+        when(presignDriver.supportsPresignedUrl()).thenReturn(true);
+        when(presignDriver.storageType()).thenReturn("S3");
+        when(presignDriver.bucketName()).thenReturn("demo-bucket");
+        when(presignDriver.createPresignedPutUrl(any(String.class), org.mockito.ArgumentMatchers.eq("application/pdf"), any(Duration.class)))
+                .thenReturn("https://minio.local/demo-bucket/upload-signed");
+        when(presignDriver.createPresignedGetUrl(org.mockito.ArgumentMatchers.eq("261218/report.pdf"), any(Duration.class)))
+                .thenReturn("https://minio.local/demo-bucket/download-signed");
+        ReflectionTestUtils.setField(generalResourceService, "fileStorageService", presignDriver);
+
+        // 危险扩展名仍必须拦截
+        PresignUploadRequestDTO evilReq = new PresignUploadRequestDTO();
+        evilReq.setFileName("evil.html");
+        evilReq.setContentType("text/html");
+        assertThrows(CustomException.class, () -> generalResourceService.createPresignedUpload(evilReq));
+
+        PresignedUrlVO uploadVo = generalResourceService.createPresignedUpload(request);
+        assertEquals("https://minio.local/demo-bucket/upload-signed", uploadVo.getPresignedUrl());
+        assertEquals("S3", uploadVo.getStorageType());
+
+        GeneralResourceEntity existing = new GeneralResourceEntity();
+        existing.setCode("res-s3");
+        existing.setObjectKey("261218/report.pdf");
+        existing.setPath("261218/report.pdf");
+        existing.setOwnerCode("acc-uploader");
+        existing.setDeleted(GlobalConst.NOT);
+        when(generalResourceEntityRepository.findByCodeAndDeleted("res-s3", GlobalConst.NOT))
+                .thenReturn(Optional.of(existing));
+
+        PresignedUrlVO downloadVo = generalResourceService.createPresignedDownload("res-s3");
+        assertEquals("https://minio.local/demo-bucket/download-signed", downloadVo.getPresignedUrl());
     }
 }

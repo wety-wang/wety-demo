@@ -11,7 +11,9 @@ import com.wety.demo.common.entity.RoleEntity;
 import com.wety.demo.common.entity.RoleEntityRepository;
 import com.wety.demo.common.entity.RolePermissionLinkEntityRepository;
 import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.common.response.PageResult;
 import com.wety.demo.common.util.UUIDGenerator;
+import com.wety.demo.core.config.CacheConfiguration;
 import com.wety.demo.core.datascope.DataScopeEnum;
 import com.wety.demo.module.user.dto.RoleAddDTO;
 import com.wety.demo.module.user.dto.RoleDataScopeUpdateDTO;
@@ -19,6 +21,9 @@ import com.wety.demo.module.user.dto.RolePageQueryDTO;
 import com.wety.demo.module.user.dto.RoleUpdateDTO;
 import com.wety.demo.module.user.vo.RoleDataScopeVO;
 import com.wety.demo.module.user.vo.RoleInfoVO;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.util.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.Page;
@@ -72,19 +77,22 @@ public class RoleService {
     @Resource
     private DeptEntityRepository deptEntityRepository;
 
+    @Autowired(required = false)
+    private CacheManager cacheManager;
+
     /**
      * 分页查询未删除角色列表。
      *
      * @param pageDTO 分页查询参数
      * @return 角色分页结果
      */
-    public Page<RoleInfoVO> listPageable(RolePageQueryDTO pageDTO) {
+    public PageResult<RoleInfoVO> listPageable(RolePageQueryDTO pageDTO) {
         pageDTO.setDeleted(GlobalConst.NOT);
         Pageable pageable = pageDTO.getPageableWithDefault(
                 ALLOWED_SORT_COLUMNS,
                 new Sort.Order(Sort.Direction.ASC, GlobalConst.SORT_CREATE_TIME)
         );
-        return roleEntityRepository.findAll(pageDTO, pageable).map(RoleInfoVO::new);
+        return PageResult.of(roleEntityRepository.findAll(pageDTO, pageable), RoleInfoVO::new);
     }
 
     /**
@@ -188,9 +196,27 @@ public class RoleService {
         roleEntity.setUpdateTime(new Date());
         roleEntityRepository.save(roleEntity);
 
+        // 先查出关联账号并清理权限缓存，再删除角色账号关联记录
+        List<String> affectedAccountCodes = roleLinkEntityRepository.findDistinctAccountCodesByRoleCode(code);
         roleDeptLinkEntityRepository.deleteByRoleCode(code);
         rolePermissionLinkEntityRepository.deleteByRoleCode(code);
         roleLinkEntityRepository.deleteByRoleCode(code);
+        evictAccountPermissionCaches(affectedAccountCodes);
+    }
+
+    private void evictAccountPermissionCaches(List<String> accountCodes) {
+        if (CollectionUtils.isEmpty(accountCodes) || cacheManager == null) {
+            return;
+        }
+        Cache cache = cacheManager.getCache(CacheConfiguration.CACHE_ACCOUNT_PERMISSION);
+        if (cache == null) {
+            return;
+        }
+        for (String accountCode : accountCodes) {
+            if (StringUtils.isNotBlank(accountCode)) {
+                cache.evict(accountCode.trim());
+            }
+        }
     }
 
     /**

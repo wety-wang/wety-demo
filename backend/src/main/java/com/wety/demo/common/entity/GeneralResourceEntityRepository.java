@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.util.Collection;
+import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 
@@ -41,4 +42,13 @@ public interface GeneralResourceEntityRepository extends BaseRepository<GeneralR
     void updateToNullByOwnerCode(String ownerCode);
 
     void deleteByOwnerCode(String ownerCode);
+
+    /**
+     * 查询创建时间早于阈值且未绑定业务归属编码的孤儿临时资源。
+     *
+     * @param deleted 删除标识（0-未删除）
+     * @param cutoff  创建时间上限
+     * @return 孤儿资源列表
+     */
+    List<GeneralResourceEntity> findAllByOwnerCodeIsNullAndDeletedAndCreateTimeBefore(Integer deleted, Date cutoff);
 }

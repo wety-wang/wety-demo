@@ -7,6 +7,7 @@ import com.wety.demo.common.entity.AccountPositionLinkEntityRepository;
 import com.wety.demo.common.entity.PositionEntity;
 import com.wety.demo.common.entity.PositionEntityRepository;
 import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.common.response.PageResult;
 import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.organization.dto.PositionAddDTO;
@@ -67,7 +68,7 @@ public class PositionService {
      * @param queryDTO 分页与筛选参数
      * @return 岗位分页结果
      */
-    public Page<PositionInfoVO> listPageable(PositionPageQueryDTO queryDTO) {
+    public PageResult<PositionInfoVO> listPageable(PositionPageQueryDTO queryDTO) {
         // 强制过滤软删除数据，防止外部篡改
         queryDTO.setDeleted(GlobalConst.NOT);
         Pageable pageable = queryDTO.getPageableWithDefault(
@@ -75,7 +76,7 @@ public class PositionService {
                 new Sort.Order(Sort.Direction.ASC, "sortOrder"),
                 new Sort.Order(Sort.Direction.ASC, "id")
         );
-        return positionEntityRepository.findAll(queryDTO, pageable).map(PositionInfoVO::new);
+        return PageResult.of(positionEntityRepository.findAll(queryDTO, pageable), PositionInfoVO::new);
     }
 
     /**

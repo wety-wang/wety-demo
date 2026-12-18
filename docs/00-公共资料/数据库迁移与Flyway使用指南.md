@@ -49,8 +49,9 @@ spring:
 | `V0__init_schema.sql` | `0` | 初始底座建表与基础种子数据（含组织架构、账号角色、权限日志、文件资源） | 历史最初版 `init-db.sql` |
 | `V1__scaffold_hardening.sql` | `1` | 底座安全加固（扩宽审计表字段、加 `token` 索引、新增字典与系统参数表） | `upgrade-v1-scaffold-hardening.sql` |
 | `V2__scaffold_enhancements.sql` | `2` | 脚手架全栈能力增强（扩展 `account_session` / `general_resource`、新增通知与定时任务表） | `upgrade-v2-scaffold-enhancements.sql` |
+| `V3__allow_concurrent_session.sql` | `3` | 调整 `account_session.account_code` 为普通索引以支持多端并发登录，并写入孤儿临时文件清理内置任务 | `upgrade-v3-allow-concurrent-session.sql` |
 
-> **说明**：`backend/deploy/sql/init-db.sql` 为包含 `V0 + V1 + V2` 的最新全量建库基线；`backend/deploy/sql/rollback-v*.sql` 为人工应急回滚脚本。
+> **说明**：`backend/deploy/sql/init-db.sql` 为包含 `V0 + V1 + V2 + V3` 的最新全量建库基线；`backend/deploy/sql/rollback-v*.sql` 为人工应急回滚脚本；每次变更后可运行 `./scripts/check-sql-sync.sh` 校验迁移脚本与 `deploy/sql/` 的一致性。
 
 ---
 
