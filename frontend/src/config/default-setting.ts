@@ -1,7 +1,7 @@
 import type { LayoutSetting } from '~@/stores/app'
 
 export default {
-  title: 'Antdv Pro',
+  title: 'Wety Admin',
   theme: 'light',
   logo: '/logo.svg',
   collapsed: false,
@@ -22,11 +22,11 @@ export default {
   multiTab: true,
   multiTabFixed: false,
   keepAlive: true,
-  accordionMode: false,
-  leftCollapsed: true,
+  accordionMode: true,
+  leftCollapsed: false,
   compactAlgorithm: false,
   headerHeight: 48,
-  copyright: 'Antdv Pro Team 2023',
+  copyright: 'Wety Admin Team 2026',
   animationName: 'slide-fadein-right',
 } as LayoutSetting
 

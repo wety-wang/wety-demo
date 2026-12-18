@@ -78,6 +78,7 @@ const layoutProps = computed(() =>
     </a-watermark>
   </BasicLayout>
   <SettingDrawer
+    v-if="false"
     v-model:open="layoutSetting.drawerVisible"
     :theme="layoutSetting.theme"
     :color-primary="layoutSetting.colorPrimary"
