@@ -8,6 +8,7 @@ import { deleteJob, listJobPageable, runJobOnce, updateJobStatus } from '~@/api/
 import DictTag from '~@/components/dict-tag/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
 import TableActions from '~@/components/table-actions/index.vue'
+import { useDict } from '~@/composables/dict'
 import JobEditModal from './components/job-edit-modal/index.vue'
 import JobLogDrawer from './components/job-log-drawer/index.vue'
 
@@ -15,10 +16,19 @@ const superRef = ref<InstanceType<typeof SuperTableCard> | null>(null)
 const editModalRef = ref<InstanceType<typeof JobEditModal> | null>(null)
 const logDrawerRef = ref<InstanceType<typeof JobLogDrawer> | null>(null)
 
-const jobStatusFallbackMap = {
-  1: { label: '运行中', color: 'success' },
-  0: { label: '已暂停', color: 'default' },
+const jobGroupFallbackMap = {
+  SYSTEM: { label: '系统任务', color: 'processing' },
+  DEFAULT: { label: '默认分组', color: 'default' },
 }
+const { options: jobGroupOptions } = useDict('sys_job_group', [
+  { label: '系统任务', value: 'SYSTEM', tagType: 'info' },
+  { label: '默认分组', value: 'DEFAULT', tagType: 'default' },
+])
+
+const jobStatusOptions = [
+  { label: '运行中', value: 1 },
+  { label: '已暂停', value: 0 },
+]
 
 const columns: TableColumnType<SysJobVO>[] = [
   {
@@ -78,20 +88,17 @@ const columns: TableColumnType<SysJobVO>[] = [
   },
 ]
 
-const formSchema: FormItemSchema[] = [
+const formSchema = computed<FormItemSchema[]>(() => [
   { name: 'jobName', label: '任务名称', type: 'input', placeholder: '请输入任务名称' },
-  { name: 'jobGroup', label: '任务分组', type: 'input', placeholder: '请输入分组' },
+  { name: 'jobGroup', label: '任务分组', type: 'select', placeholder: '请选择分组', options: jobGroupOptions.value },
   {
     name: 'status',
     label: '状态',
     type: 'select',
     placeholder: '请选择',
-    options: [
-      { label: '运行中', value: 1 },
-      { label: '已暂停', value: 0 },
-    ],
+    options: jobStatusOptions,
   },
-]
+])
 
 function openEdit(record?: SysJobVO | Record<string, any>) {
   editModalRef.value?.open(record as SysJobVO | undefined)
@@ -180,8 +187,13 @@ function buildRowActions(record: SysJobVO | Record<string, any>): TableActionIte
       </template>
 
       <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'status'">
-          <DictTag dict-type="sys_job_status" :value="record.status" :fallback-map="jobStatusFallbackMap" />
+        <template v-if="column.key === 'jobGroup'">
+          <DictTag dict-type="sys_job_group" :value="record.jobGroup" :fallback-map="jobGroupFallbackMap" />
+        </template>
+        <template v-else-if="column.key === 'status'">
+          <a-tag :color="record.status === 1 ? 'success' : 'default'">
+            {{ record.status === 1 ? '运行中' : '已暂停' }}
+          </a-tag>
         </template>
         <template v-else-if="column.key === 'action'">
           <TableActions :items="buildRowActions(record)" :max-visible="4" />

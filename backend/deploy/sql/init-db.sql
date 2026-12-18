@@ -338,9 +338,8 @@ CREATE TABLE `sys_dict_type`
   COLLATE = utf8mb4_general_ci COMMENT ='数据字典类型表';
 
 INSERT INTO `sys_dict_type` (`code`, `dict_type`, `dict_name`, `status`, `remark`, `deleted`)
-VALUES ('dt-sys-common-status', 'sys_common_status', '通用状态', 1, '通用启用/停用状态', 0),
-       ('dt-sys-account-disabled', 'sys_account_disabled', '账号状态', 1, '账号正常/禁用状态', 0),
-       ('dt-sys-data-scope', 'sys_data_scope', '数据权限范围', 1, '角色数据权限范围枚举', 0);
+VALUES ('dt-sys-notice-type', 'sys_notice_type', '通知类型', 1, '站内通知与公告类型', 0),
+       ('dt-sys-job-group', 'sys_job_group', '定时任务分组', 1, '定时任务归属分组分类', 0);
 
 -- --------------------------------------数据字典项表--------------------------------------
 DROP TABLE IF EXISTS `sys_dict_item`;
@@ -368,15 +367,10 @@ CREATE TABLE `sys_dict_item`
   COLLATE = utf8mb4_general_ci COMMENT ='数据字典项表';
 
 INSERT INTO `sys_dict_item` (`code`, `dict_type`, `item_label`, `item_value`, `sort_order`, `status`, `tag_type`, `remark`, `deleted`)
-VALUES ('di-common-status-1', 'sys_common_status', '启用', '1', 1, 1, 'success', '启用状态', 0),
-       ('di-common-status-0', 'sys_common_status', '停用', '0', 2, 1, 'error', '停用状态', 0),
-       ('di-account-disabled-0', 'sys_account_disabled', '正常', '0', 1, 1, 'success', '账号正常', 0),
-       ('di-account-disabled-1', 'sys_account_disabled', '禁用', '1', 2, 1, 'error', '账号已禁用', 0),
-       ('di-data-scope-1', 'sys_data_scope', '全部数据权限', '1', 1, 1, 'info', '可查看全部数据', 0),
-       ('di-data-scope-2', 'sys_data_scope', '自定义部门数据权限', '2', 2, 1, 'info', '按自定义部门范围查看数据', 0),
-       ('di-data-scope-3', 'sys_data_scope', '本部门数据权限', '3', 3, 1, 'default', '仅查看本部门数据', 0),
-       ('di-data-scope-4', 'sys_data_scope', '本部门及以下数据权限', '4', 4, 1, 'default', '查看本部门及子部门数据', 0),
-       ('di-data-scope-5', 'sys_data_scope', '仅本人数据权限', '5', 5, 1, 'warning', '仅查看本人创建或归属数据', 0);
+VALUES ('di-notice-type-1', 'sys_notice_type', '系统通知', '1', 1, 1, 'info', '定向或系统级通知', 0),
+       ('di-notice-type-2', 'sys_notice_type', '平台公告', '2', 2, 1, 'warning', '全员可见公告', 0),
+       ('di-job-group-system', 'sys_job_group', '系统任务', 'SYSTEM', 1, 1, 'info', '系统内置运维任务分组', 0),
+       ('di-job-group-default', 'sys_job_group', '默认分组', 'DEFAULT', 2, 1, 'default', '通用业务定时任务分组', 0);
 
 -- --------------------------------------系统参数配置表--------------------------------------
 DROP TABLE IF EXISTS `sys_config`;
@@ -497,18 +491,3 @@ CREATE TABLE `sys_job_log`
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_general_ci COMMENT ='定时任务执行日志表';
-
--- 补充通知与定时任务字典种子
-INSERT INTO `sys_dict_type` (`code`, `dict_type`, `dict_name`, `status`, `remark`, `deleted`)
-VALUES ('dt-sys-notice-type', 'sys_notice_type', '通知类型', 1, '站内通知与公告类型', 0),
-       ('dt-sys-notice-status', 'sys_notice_status', '通知状态', 1, '站内通知草稿/发布/撤回状态', 0),
-       ('dt-sys-job-status', 'sys_job_status', '定时任务状态', 1, '定时任务运行/暂停状态', 0);
-
-INSERT INTO `sys_dict_item` (`code`, `dict_type`, `item_label`, `item_value`, `sort_order`, `status`, `tag_type`, `remark`, `deleted`)
-VALUES ('di-notice-type-1', 'sys_notice_type', '系统通知', '1', 1, 1, 'info', '定向或系统级通知', 0),
-       ('di-notice-type-2', 'sys_notice_type', '平台公告', '2', 2, 1, 'warning', '全员可见公告', 0),
-       ('di-notice-status-0', 'sys_notice_status', '草稿', '0', 1, 1, 'default', '未发布草稿', 0),
-       ('di-notice-status-1', 'sys_notice_status', '已发布', '1', 2, 1, 'success', '已发布生效', 0),
-       ('di-notice-status-2', 'sys_notice_status', '已撤回', '2', 3, 1, 'error', '已撤回下线', 0),
-       ('di-job-status-1', 'sys_job_status', '运行中', '1', 1, 1, 'success', '正常调度中', 0),
-       ('di-job-status-0', 'sys_job_status', '已暂停', '0', 2, 1, 'default', '已暂停调度', 0);

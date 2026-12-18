@@ -8,8 +8,19 @@ import {
   markAllNoticesRead,
   markNoticeRead,
 } from '~@/api/system/notice'
-import { useAuthorization } from '~/composables/authorization'
+import DictTag from '~@/components/dict-tag/index.vue'
+import { useDict } from '~@/composables/dict'
 import { handleUnauthorized } from '~@/utils/request'
+import { useAuthorization } from '~/composables/authorization'
+
+const noticeTypeFallbackMap = {
+  1: { label: '系统通知', color: 'processing' },
+  2: { label: '平台公告', color: 'warning' },
+}
+const { getLabel: getNoticeTypeLabel } = useDict('sys_notice_type', [
+  { label: '系统通知', value: 1, tagType: 'info' },
+  { label: '平台公告', value: 2, tagType: 'warning' },
+])
 
 const token = useAuthorization()
 const notification = useNotification()
@@ -169,7 +180,7 @@ async function connectSseStream() {
               const incoming = JSON.parse(data) as SysNoticeVO
               unreadCount.value += 1
               notification?.info({
-                message: incoming.noticeType === 2 ? '平台公告' : '系统通知',
+                message: getNoticeTypeLabel(incoming.noticeType, '系统通知'),
                 description: incoming.title,
                 duration: 4,
               })
@@ -248,9 +259,12 @@ onBeforeUnmount(() => {
                     <span :class="{ 'font-semibold': !item.read, 'text-gray-400': item.read }">
                       {{ item.title }}
                     </span>
-                    <a-tag :color="item.noticeType === 2 ? 'orange' : 'blue'" class="m-0">
-                      {{ item.noticeType === 2 ? '公告' : '通知' }}
-                    </a-tag>
+                    <DictTag
+                      dict-type="sys_notice_type"
+                      :value="item.noticeType"
+                      :fallback-map="noticeTypeFallbackMap"
+                      class="m-0"
+                    />
                   </div>
                 </template>
                 <template #description>

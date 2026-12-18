@@ -40,7 +40,7 @@ public class RequestMappingPermissionScanner {
             mappings.putAll(map);
         }
         log.info("request-permission-mappings scan finished");
-        log.info("RequestMappingPermissionMapping: {}", mappings);
+        // log.info("RequestMappingPermissionMapping: {}", mappings);
         PermissionCache.setRequestMappingPermissionMapping(mappings);
     }
 

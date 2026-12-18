@@ -3,8 +3,14 @@ import type { FormInstance } from 'ant-design-vue'
 import type { SysNoticeVO } from '~@/api/system/notice'
 import { message } from 'ant-design-vue'
 import { addNotice, updateNotice } from '~@/api/system/notice'
+import DictSelect from '~@/components/dict-select/index.vue'
 
 const emit = defineEmits<(e: 'ok') => void>()
+
+const noticeTypeFallback = [
+  { label: '系统通知', value: 1, tagType: 'info' },
+  { label: '平台公告', value: 2, tagType: 'warning' },
+]
 
 const visible = ref(false)
 const confirmLoading = ref(false)
@@ -86,14 +92,13 @@ defineExpose({ open })
         <a-input v-model:value="formData.title" placeholder="请输入通知标题" :maxlength="200" />
       </a-form-item>
       <a-form-item label="类型" name="noticeType" :rules="[{ required: true, message: '请选择类型' }]">
-        <a-radio-group v-model:value="formData.noticeType">
-          <a-radio :value="1">
-            系统通知
-          </a-radio>
-          <a-radio :value="2">
-            平台公告
-          </a-radio>
-        </a-radio-group>
+        <DictSelect
+          v-model="formData.noticeType"
+          dict-type="sys_notice_type"
+          :fallback="noticeTypeFallback"
+          :allow-clear="false"
+          placeholder="请选择通知类型"
+        />
       </a-form-item>
       <a-form-item label="内容" name="content" :rules="[{ required: true, message: '请输入内容' }]">
         <a-textarea v-model:value="formData.content" placeholder="请输入通知正文" :rows="6" :maxlength="10000" show-count />

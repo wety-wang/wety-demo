@@ -7,13 +7,11 @@ import type { TableActionItem } from '~@/components/table-actions/index.vue'
 import { message } from 'ant-design-vue'
 import { queryDeptTree } from '~@/api/org/dept'
 import { deleteUser, exportUsers, listUserPageable, updateUserStatus } from '~@/api/org/user'
-import DictTag from '~@/components/dict-tag/index.vue'
 import ExportButton from '~@/components/export-button/index.vue'
 import SearchTreePanel from '~@/components/search-tree-panel/index.vue'
 import SplitLayout from '~@/components/split-layout/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
 import TableActions from '~@/components/table-actions/index.vue'
-import { useDict } from '~@/composables/dict'
 import UserEditModal from './components/user-edit-modal/index.vue'
 import UserImportModal from './components/user-import-modal/index.vue'
 import UserResetPwdModal from './components/user-reset-pwd-modal/index.vue'
@@ -23,15 +21,11 @@ const { hasAccess } = useAccess()
 const currentUserCode = computed(() => String(userStore.userInfo?.id ?? ''))
 const isCurrentSuperAdmin = computed(() => userStore.isSuperAdmin)
 
-// 账号状态字典（account.disabled：0 正常，1 禁用）
-const disabledFallbackMap = {
-  0: { label: '正常', color: 'success' },
-  1: { label: '禁用', color: 'error' },
-}
-const { options: disabledOptions } = useDict('sys_account_disabled', [
-  { label: '正常', value: 0, tagType: 'success' },
-  { label: '禁用', value: 1, tagType: 'error' },
-])
+// 账号状态业务枚举（account.disabled：0 正常，1 禁用）
+const disabledOptions = [
+  { label: '正常', value: 0 },
+  { label: '禁用', value: 1 },
+]
 
 // 左侧部门树状态
 const deptLoading = ref(false)
@@ -134,13 +128,13 @@ const columns: TableColumnType<OrgUserInfoVO>[] = [
 ]
 
 // 查询表单 Schema
-const formSchema = computed<FormItemSchema[]>(() => [
+const formSchema: FormItemSchema[] = [
   { name: 'userName', label: '姓名', type: 'input', placeholder: '请输入姓名' },
   { name: 'loginName', label: '登录名', type: 'input', placeholder: '请输入登录名' },
   { name: 'phoneNumber', label: '手机号', type: 'input', placeholder: '请输入手机号' },
-  { name: 'disabled', label: '状态', type: 'select', placeholder: '请选择状态', options: disabledOptions.value },
+  { name: 'disabled', label: '状态', type: 'select', placeholder: '请选择状态', options: disabledOptions },
   { name: 'email', label: '邮箱', type: 'input', placeholder: '请输入邮箱', advanced: true },
-])
+]
 
 const superRef = ref<InstanceType<typeof SuperTableCard> | null>(null)
 const editModalRef = ref<InstanceType<typeof UserEditModal> | null>(null)
@@ -342,7 +336,9 @@ onMounted(() => {
           </template>
 
           <template v-else-if="column.key === 'disabled'">
-            <DictTag dict-type="sys_account_disabled" :value="record.disabled" :fallback-map="disabledFallbackMap" />
+            <a-tag :color="record.disabled === 1 ? 'error' : 'success'">
+              {{ record.disabled === 1 ? '禁用' : '正常' }}
+            </a-tag>
           </template>
 
           <template v-else-if="column.key === 'action'">

@@ -6,10 +6,13 @@ import com.wety.demo.common.entity.SysNoticeEntity;
 import com.wety.demo.common.entity.SysNoticeEntityRepository;
 import com.wety.demo.common.entity.SysNoticeReadEntity;
 import com.wety.demo.common.entity.SysNoticeReadEntityRepository;
+import com.wety.demo.common.exception.CustomException;
 import com.wety.demo.core.misc.AppThreadLocal;
 import com.wety.demo.module.notice.dto.SysNoticeAddDTO;
 import com.wety.demo.module.notice.dto.SysNoticePublishDTO;
 import com.wety.demo.module.notice.vo.SysNoticeVO;
+import com.wety.demo.module.system.service.SysDictService;
+import com.wety.demo.module.system.vo.SysDictItemVO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,13 +21,17 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -120,5 +127,33 @@ class SysNoticeServiceTest {
             broker.subscribe("acc-stream");
         }
         assertEquals(5, broker.activeConnectionCount());
+    }
+
+    @Test
+    void add_shouldValidateNoticeTypeAgainstDynamicDictItems() {
+        SysDictService dictService = mock(SysDictService.class);
+        SysDictItemVO item1 = new SysDictItemVO();
+        item1.setItemValue("1");
+        SysDictItemVO item3 = new SysDictItemVO();
+        item3.setItemValue("3");
+        when(dictService.listByType("sys_notice_type")).thenReturn(List.of(item1, item3));
+        ReflectionTestUtils.setField(sysNoticeService, "sysDictService", dictService);
+
+        SysNoticeAddDTO validDto = new SysNoticeAddDTO();
+        validDto.setTitle("紧急告警通知");
+        validDto.setNoticeType(3);
+        validDto.setContent("支持数据字典扩展的通知类型");
+        validDto.setPublishNow(false);
+
+        sysNoticeService.add(validDto);
+        verify(sysNoticeEntityRepository).save(any(SysNoticeEntity.class));
+
+        SysNoticeAddDTO invalidDto = new SysNoticeAddDTO();
+        invalidDto.setTitle("非法类型通知");
+        invalidDto.setNoticeType(9);
+        invalidDto.setContent("未配置在字典中的类型应被拦截");
+
+        CustomException ex = assertThrows(CustomException.class, () -> sysNoticeService.add(invalidDto));
+        assertTrue(ex.getMessage().contains("无效的通知类型"));
     }
 }

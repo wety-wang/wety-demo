@@ -35,7 +35,7 @@ public class RequestMappingLoginOnlyScanner {
         for (Class<?> clazz : clazzList) {
             mappings.addAll(extractClassLoginOnlyPaths(clazz));
         }
-        log.info("request-LoginOnly-mappings scan finished. RequestMappingLoginOnlySet: {}", mappings);
+        log.info("request-LoginOnly-mappings scan finished.");
         LoginOnlyCache.setRequestMappingLoginOnlySet(mappings);
     }
 

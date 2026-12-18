@@ -5,8 +5,6 @@ import com.wety.demo.common.excel.ExcelImportResultVO;
 import com.wety.demo.common.excel.ExcelImportRowErrorVO;
 import com.wety.demo.module.organization.dto.OrgUserImportExcelVO;
 import com.wety.demo.module.organization.vo.OrgUserExportExcelVO;
-import com.wety.demo.module.system.service.SysDictService;
-import com.wety.demo.module.system.vo.SysDictItemVO;
 import com.wety.demo.common.entity.AccountDeptLinkEntity;
 import com.wety.demo.common.entity.AccountDeptLinkEntityRepository;
 import com.wety.demo.common.entity.AccountEntity;
@@ -142,9 +140,6 @@ public class OrgUserService {
 
     @Resource
     private OnlineSessionService onlineSessionService;
-
-    @Resource
-    private SysDictService sysDictService;
 
     @Autowired(required = false)
     private PermissionService permissionService;
@@ -865,7 +860,6 @@ public class OrgUserService {
     @DataScope(deptField = "primaryDeptCode", userField = "code")
     public List<OrgUserExportExcelVO> listExportUsers(OrgUserPageQueryDTO queryDTO) {
         OrgUserPageQueryDTO safeQuery = queryDTO != null ? queryDTO : new OrgUserPageQueryDTO();
-        Map<String, String> statusMap = loadAccountStatusDictMap();
         List<OrgUserExportExcelVO> result = new ArrayList<>();
         int pageNum = 1;
         while (pageNum <= 25) {
@@ -873,8 +867,7 @@ public class OrgUserService {
             safeQuery.setPageSize(200);
             PageResult<OrgUserInfoVO> page = listPageable(safeQuery);
             for (OrgUserInfoVO vo : page.getContent()) {
-                String statusKey = String.valueOf(vo.getDisabled());
-                String label = statusMap.getOrDefault(statusKey, Integer.valueOf(1).equals(vo.getDisabled()) ? "禁用" : "正常");
+                String label = ACCOUNT_DISABLED.equals(vo.getDisabled()) ? "禁用" : "正常";
                 result.add(OrgUserExportExcelVO.from(vo, label));
             }
             if (!page.hasNext()) {
@@ -967,24 +960,5 @@ public class OrgUserService {
         result.setSuccessCount(successCount);
         result.setFailCount(result.getErrors().size());
         return result;
-    }
-
-    private Map<String, String> loadAccountStatusDictMap() {
-        if (sysDictService == null) {
-            return Collections.emptyMap();
-        }
-        try {
-            List<SysDictItemVO> items = sysDictService.listByType("sys_account_disabled");
-            if (CollectionUtils.isEmpty(items)) {
-                return Collections.emptyMap();
-            }
-            Map<String, String> map = new HashMap<>();
-            for (SysDictItemVO item : items) {
-                map.put(item.getItemValue(), item.getItemLabel());
-            }
-            return map;
-        } catch (Exception ex) {
-            return Collections.emptyMap();
-        }
     }
 }

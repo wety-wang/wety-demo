@@ -50,6 +50,7 @@ spring:
 | `V1__scaffold_hardening.sql` | `1` | 底座安全加固（扩宽审计表字段、加 `token` 索引、新增字典与系统参数表） | `upgrade-v1-scaffold-hardening.sql` |
 | `V2__scaffold_enhancements.sql` | `2` | 脚手架全栈能力增强（扩展 `account_session` / `general_resource`、新增通知与定时任务表） | `upgrade-v2-scaffold-enhancements.sql` |
 | `V3__allow_concurrent_session.sql` | `3` | 调整 `account_session.account_code` 为普通索引以支持多端并发登录，并写入孤儿临时文件清理内置任务 | `upgrade-v3-allow-concurrent-session.sql` |
+| `V4__trim_builtin_dicts.sql` | `4` | 软删除 5 组强业务状态字典（保留 `sys_notice_type`），并新增 `sys_job_group` 纯分类字典 | `upgrade-v4-trim-builtin-dicts.sql` |
 
 > **说明**：`backend/deploy/sql/init-db.sql` 为包含 `V0 + V1 + V2 + V3` 的最新全量建库基线；`backend/deploy/sql/rollback-v*.sql` 为人工应急回滚脚本；每次变更后可运行 `./scripts/check-sql-sync.sh` 校验迁移脚本与 `deploy/sql/` 的一致性。
 

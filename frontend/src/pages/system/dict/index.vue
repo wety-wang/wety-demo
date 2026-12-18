@@ -6,22 +6,16 @@ import type { TableActionItem } from '~@/components/table-actions/index.vue'
 import { message } from 'ant-design-vue'
 import { deleteDictType, listDictTypePageable } from '~@/api/system/dict'
 import CopyableText from '~@/components/copyable-text/index.vue'
-import DictTag from '~@/components/dict-tag/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
 import TableActions from '~@/components/table-actions/index.vue'
-import { useDict } from '~@/composables/dict'
 import DictItemDrawer from './components/dict-item-drawer/index.vue'
 import DictTypeEditModal from './components/dict-type-edit-modal/index.vue'
 
-// 通用状态字典
-const statusFallbackMap = {
-  1: { label: '启用', color: 'success' },
-  0: { label: '停用', color: 'error' },
-}
-const { options: statusOptions } = useDict('sys_common_status', [
-  { label: '启用', value: 1, tagType: 'success' },
-  { label: '停用', value: 0, tagType: 'error' },
-])
+// 字典类型自身可用状态（业务固定枚举：1 启用 / 0 停用）
+const statusOptions = [
+  { label: '启用', value: 1 },
+  { label: '停用', value: 0 },
+]
 
 // 表格列定义
 const columns: TableColumnType<SysDictTypeVO>[] = [
@@ -78,11 +72,11 @@ const columns: TableColumnType<SysDictTypeVO>[] = [
 ]
 
 // 查询表单 Schema
-const formSchema = computed<FormItemSchema[]>(() => [
+const formSchema: FormItemSchema[] = [
   { name: 'dictName', label: '字典名称', type: 'input', placeholder: '请输入字典名称' },
   { name: 'dictType', label: '字典类型', type: 'input', placeholder: '请输入字典类型编码' },
-  { name: 'status', label: '状态', type: 'select', placeholder: '请选择状态', options: statusOptions.value },
-])
+  { name: 'status', label: '状态', type: 'select', placeholder: '请选择状态', options: statusOptions },
+]
 
 const superRef = ref<InstanceType<typeof SuperTableCard> | null>(null)
 const editModalRef = ref<InstanceType<typeof DictTypeEditModal> | null>(null)
@@ -153,7 +147,9 @@ function buildRowActions(record: SysDictTypeVO | Record<string, any>): TableActi
         </template>
 
         <template v-else-if="column.key === 'status'">
-          <DictTag dict-type="sys_common_status" :value="record.status" :fallback-map="statusFallbackMap" />
+          <a-tag :color="record.status === 1 ? 'success' : 'error'">
+            {{ record.status === 1 ? '启用' : '停用' }}
+          </a-tag>
         </template>
 
         <template v-else-if="column.key === 'action'">

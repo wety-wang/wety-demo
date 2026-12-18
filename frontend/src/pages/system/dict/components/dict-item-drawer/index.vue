@@ -3,8 +3,7 @@ import type { TableColumnType } from 'ant-design-vue'
 import type { SysDictItemVO, SysDictTypeVO } from '~@/api/system/dict'
 import { message, Modal } from 'ant-design-vue'
 import { deleteDictItem, listDictItemPageable } from '~@/api/system/dict'
-import DictTag from '~@/components/dict-tag/index.vue'
-import { clearDictCache, useDict } from '~@/composables/dict'
+import { clearDictCache } from '~@/composables/dict'
 import DictItemEditModal from '../dict-item-edit-modal/index.vue'
 
 const visible = ref(false)
@@ -27,14 +26,10 @@ const total = ref(0)
 const dataSource = ref<SysDictItemVO[]>([])
 const itemEditModalRef = ref<InstanceType<typeof DictItemEditModal> | null>(null)
 
-const statusFallbackMap = {
-  1: { label: '启用', color: 'success' },
-  0: { label: '停用', color: 'error' },
-}
-const { options: statusOptions } = useDict('sys_common_status', [
-  { label: '启用', value: 1, tagType: 'success' },
-  { label: '停用', value: 0, tagType: 'error' },
-])
+const statusOptions = [
+  { label: '启用', value: 1 },
+  { label: '停用', value: 0 },
+]
 
 const columns: TableColumnType<SysDictItemVO>[] = [
   {
@@ -246,7 +241,9 @@ defineExpose({ open })
         </template>
 
         <template v-else-if="column.key === 'status'">
-          <DictTag dict-type="sys_common_status" :value="record.status" :fallback-map="statusFallbackMap" />
+          <a-tag :color="record.status === 1 ? 'success' : 'error'">
+            {{ record.status === 1 ? '启用' : '停用' }}
+          </a-tag>
         </template>
 
         <template v-else-if="column.key === 'action'">

@@ -16,8 +16,11 @@ import com.wety.demo.module.notice.dto.SysNoticePageQueryDTO;
 import com.wety.demo.module.notice.dto.SysNoticePublishDTO;
 import com.wety.demo.module.notice.dto.SysNoticeUpdateDTO;
 import com.wety.demo.module.notice.vo.SysNoticeVO;
+import com.wety.demo.module.system.service.SysDictService;
+import com.wety.demo.module.system.vo.SysDictItemVO;
 import jakarta.annotation.Resource;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -56,6 +59,9 @@ public class SysNoticeService {
     @Resource
     private NoticeSseBroker noticeSseBroker;
 
+    @Autowired(required = false)
+    private SysDictService sysDictService;
+
     /**
      * 管理端分页查询通知公告。
      *
@@ -86,6 +92,7 @@ public class SysNoticeService {
         if (addDTO == null || StringUtils.isBlank(addDTO.getTitle()) || StringUtils.isBlank(addDTO.getContent())) {
             throw new CustomException("通知标题与内容不能为空");
         }
+        validateNoticeType(addDTO.getNoticeType());
         String operator = currentAccountCode();
         Date now = new Date();
         boolean publishNow = Boolean.TRUE.equals(addDTO.getPublishNow());
@@ -119,6 +126,7 @@ public class SysNoticeService {
         if (updateDTO == null || StringUtils.isBlank(updateDTO.getCode())) {
             throw new CustomException("通知编码不能为空");
         }
+        validateNoticeType(updateDTO.getNoticeType());
         SysNoticeEntity entity = getUndeletedNotice(updateDTO.getCode().trim());
         entity.setTitle(updateDTO.getTitle().trim());
         entity.setNoticeType(updateDTO.getNoticeType());
@@ -280,5 +288,26 @@ public class SysNoticeService {
             throw new CustomException("当前登录状态无效", 401);
         }
         return code;
+    }
+
+    /**
+     * 校验通知类型：结合数据字典 {@code sys_notice_type} 的启用项进行合法性校验。
+     */
+    private void validateNoticeType(Integer noticeType) {
+        if (noticeType == null || noticeType < 1 || noticeType > 127) {
+            throw new CustomException("通知类型须为 1~127 之间的整数");
+        }
+        if (sysDictService == null) {
+            return;
+        }
+        List<SysDictItemVO> dictItems = sysDictService.listByType("sys_notice_type");
+        if (dictItems == null || dictItems.isEmpty()) {
+            return;
+        }
+        String target = String.valueOf(noticeType);
+        boolean matched = dictItems.stream().anyMatch(item -> target.equals(item.getItemValue()));
+        if (!matched) {
+            throw new CustomException("无效的通知类型，请从系统通知类型字典中选择");
+        }
     }
 }

@@ -8,6 +8,7 @@ import { deleteNotice, listNoticePageable, publishNotice } from '~@/api/system/n
 import DictTag from '~@/components/dict-tag/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
 import TableActions from '~@/components/table-actions/index.vue'
+import { useDict } from '~@/composables/dict'
 import NoticeEditModal from './components/notice-edit-modal/index.vue'
 
 const superRef = ref<InstanceType<typeof SuperTableCard> | null>(null)
@@ -17,12 +18,21 @@ const noticeTypeFallbackMap = {
   1: { label: '系统通知', color: 'processing' },
   2: { label: '平台公告', color: 'warning' },
 }
+const { options: noticeTypeOptions } = useDict('sys_notice_type', [
+  { label: '系统通知', value: 1, tagType: 'info' },
+  { label: '平台公告', value: 2, tagType: 'warning' },
+])
 
-const noticeStatusFallbackMap = {
+const noticeStatusMap: Record<number, { label: string, color: string }> = {
   0: { label: '草稿', color: 'default' },
   1: { label: '已发布', color: 'success' },
   2: { label: '已撤回', color: 'error' },
 }
+const noticeStatusOptions = [
+  { label: '草稿', value: 0 },
+  { label: '已发布', value: 1 },
+  { label: '已撤回', value: 2 },
+]
 
 const columns: TableColumnType<SysNoticeVO>[] = [
   {
@@ -77,30 +87,23 @@ const columns: TableColumnType<SysNoticeVO>[] = [
   },
 ]
 
-const formSchema: FormItemSchema[] = [
+const formSchema = computed<FormItemSchema[]>(() => [
   { name: 'title', label: '标题', type: 'input', placeholder: '请输入标题' },
   {
     name: 'noticeType',
     label: '类型',
     type: 'select',
     placeholder: '请选择',
-    options: [
-      { label: '系统通知', value: 1 },
-      { label: '平台公告', value: 2 },
-    ],
+    options: noticeTypeOptions.value,
   },
   {
     name: 'status',
     label: '状态',
     type: 'select',
     placeholder: '请选择',
-    options: [
-      { label: '草稿', value: 0 },
-      { label: '已发布', value: 1 },
-      { label: '已撤回', value: 2 },
-    ],
+    options: noticeStatusOptions,
   },
-]
+])
 
 function openEdit(record?: SysNoticeVO | Record<string, any>) {
   editModalRef.value?.open(record as SysNoticeVO | undefined)
@@ -172,7 +175,9 @@ function buildRowActions(record: SysNoticeVO | Record<string, any>): TableAction
           <DictTag dict-type="sys_notice_type" :value="record.noticeType" :fallback-map="noticeTypeFallbackMap" />
         </template>
         <template v-else-if="column.key === 'status'">
-          <DictTag dict-type="sys_notice_status" :value="record.status" :fallback-map="noticeStatusFallbackMap" />
+          <a-tag :color="noticeStatusMap[record.status]?.color || 'default'">
+            {{ noticeStatusMap[record.status]?.label ?? record.status }}
+          </a-tag>
         </template>
         <template v-else-if="column.key === 'action'">
           <TableActions :items="buildRowActions(record)" />

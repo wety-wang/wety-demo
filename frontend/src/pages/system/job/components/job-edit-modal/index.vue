@@ -3,8 +3,14 @@ import type { FormInstance } from 'ant-design-vue'
 import type { JobHandlerOptionVO, SysJobVO } from '~@/api/system/job'
 import { message } from 'ant-design-vue'
 import { addJob, listJobHandlers, updateJob } from '~@/api/system/job'
+import DictSelect from '~@/components/dict-select/index.vue'
 
 const emit = defineEmits<(e: 'ok') => void>()
+
+const jobGroupFallback = [
+  { label: '系统任务', value: 'SYSTEM', tagType: 'info' },
+  { label: '默认分组', value: 'DEFAULT', tagType: 'default' },
+]
 
 const visible = ref(false)
 const confirmLoading = ref(false)
@@ -131,7 +137,13 @@ defineExpose({ open })
         <a-input v-model:value="formData.jobName" placeholder="请输入任务名称" />
       </a-form-item>
       <a-form-item label="任务分组" name="jobGroup">
-        <a-input v-model:value="formData.jobGroup" placeholder="如 SYSTEM / DEFAULT" />
+        <DictSelect
+          v-model="formData.jobGroup"
+          dict-type="sys_job_group"
+          :fallback="jobGroupFallback"
+          :allow-clear="false"
+          placeholder="请选择任务分组"
+        />
       </a-form-item>
       <a-form-item label="任务处理器" name="handlerKey" :rules="[{ required: true, message: '请选择任务处理器' }]">
         <a-select

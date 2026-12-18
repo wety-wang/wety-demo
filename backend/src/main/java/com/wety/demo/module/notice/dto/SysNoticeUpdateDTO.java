@@ -25,11 +25,11 @@ public class SysNoticeUpdateDTO {
     @Schema(description = "通知标题")
     private String title;
 
-    /** 类型：1-系统通知，2-平台公告。 */
+    /** 通知类型编码（对应数据字典 sys_notice_type，默认 1-系统通知，2-平台公告）。 */
     @NotNull(message = "通知类型不能为空")
-    @Min(value = 1, message = "通知类型只能为1或2")
-    @Max(value = 2, message = "通知类型只能为1或2")
-    @Schema(description = "类型：1-系统通知，2-平台公告")
+    @Min(value = 1, message = "通知类型须为正整数")
+    @Max(value = 127, message = "通知类型取值不能超过127")
+    @Schema(description = "通知类型编码（对应数据字典 sys_notice_type）")
     private Integer noticeType;
 
     /** 通知正文。 */

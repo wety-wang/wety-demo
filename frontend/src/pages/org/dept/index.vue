@@ -6,22 +6,15 @@ import type { TableActionItem } from '~@/components/table-actions/index.vue'
 import { message } from 'ant-design-vue'
 import { deleteDept, queryDeptTree, updateDeptStatus } from '~@/api/org/dept'
 import CopyableText from '~@/components/copyable-text/index.vue'
-import DictTag from '~@/components/dict-tag/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
 import TableActions from '~@/components/table-actions/index.vue'
-import { useDict } from '~@/composables/dict'
 import { collectTreeKeys } from '~@/utils/tree'
 import DeptEditModal from './components/dept-edit-modal/index.vue'
 
-// 通用状态字典
-const statusFallbackMap = {
-  1: { label: '启用', color: 'success' },
-  0: { label: '停用', color: 'error' },
-}
-const { options: statusOptions } = useDict('sys_common_status', [
-  { label: '启用', value: 1, tagType: 'success' },
-  { label: '停用', value: 0, tagType: 'error' },
-])
+const statusOptions = [
+  { label: '启用', value: 1 },
+  { label: '停用', value: 0 },
+]
 
 const superRef = ref<InstanceType<typeof SuperTableCard> | null>(null)
 const editModalRef = ref<InstanceType<typeof DeptEditModal> | null>(null)
@@ -77,10 +70,10 @@ const columns: TableColumnType<DeptTreeVO>[] = [
   },
 ]
 
-const formSchema = computed<FormItemSchema[]>(() => [
+const formSchema: FormItemSchema[] = [
   { name: 'name', label: '部门名称', type: 'input', placeholder: '请输入部门名称' },
-  { name: 'status', label: '状态', type: 'select', placeholder: '请选择状态', options: statusOptions.value },
-])
+  { name: 'status', label: '状态', type: 'select', placeholder: '请选择状态', options: statusOptions },
+]
 
 // 收集所有节点 code，用于全部展开
 function collectAllKeys(list: DeptTreeVO[]): string[] {
@@ -211,7 +204,9 @@ function buildRowActions(record: DeptTreeVO | Record<string, any>): TableActionI
           <CopyableText :text="record.code" />
         </template>
         <template v-else-if="column.key === 'status'">
-          <DictTag dict-type="sys_common_status" :value="record.status" :fallback-map="statusFallbackMap" />
+          <a-tag :color="record.status === 1 ? 'success' : 'error'">
+            {{ record.status === 1 ? '启用' : '停用' }}
+          </a-tag>
         </template>
         <template v-else-if="column.key === 'action'">
           <TableActions :items="buildRowActions(record)" :max-visible="4" />

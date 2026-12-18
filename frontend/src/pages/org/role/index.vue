@@ -4,22 +4,13 @@ import type { RoleInfoVO } from '~@/api/org/role'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
 import type { TableActionItem } from '~@/components/table-actions/index.vue'
 import { message } from 'ant-design-vue'
-import { DATA_SCOPE_MAP, DATA_SCOPE_OPTIONS, deleteRole, listRolePageable } from '~@/api/org/role'
-import DictTag from '~@/components/dict-tag/index.vue'
+import { DATA_SCOPE_MAP, deleteRole, listRolePageable } from '~@/api/org/role'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
 import TableActions from '~@/components/table-actions/index.vue'
-import { useDict } from '~@/composables/dict'
 import RoleDataScopeModal from './components/role-data-scope-modal/index.vue'
 import RoleEditModal from './components/role-edit-modal/index.vue'
 import RolePermissionModal from './components/role-permission-modal/index.vue'
 import RoleUserModal from './components/role-user-modal/index.vue'
-
-// 预加载数据权限字典供表格与标签复用
-useDict('sys_data_scope', DATA_SCOPE_OPTIONS.map(item => ({
-  label: item.label,
-  value: item.value,
-  tagType: item.color,
-})))
 
 // 列定义
 const columns: TableColumnType<RoleInfoVO>[] = [
@@ -149,7 +140,9 @@ function buildRowActions(record: RoleInfoVO | Record<string, any>): TableActionI
 
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'dataScope'">
-          <DictTag dict-type="sys_data_scope" :value="record.dataScope" :fallback-map="DATA_SCOPE_MAP" />
+          <a-tag :color="DATA_SCOPE_MAP[record.dataScope]?.color || 'default'">
+            {{ DATA_SCOPE_MAP[record.dataScope]?.label || record.dataScope }}
+          </a-tag>
         </template>
 
         <template v-else-if="column.key === 'action'">

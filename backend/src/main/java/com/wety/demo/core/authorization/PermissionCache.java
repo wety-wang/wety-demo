@@ -65,7 +65,7 @@ public class PermissionCache {
         }
         copy.sort(Comparator.comparingInt(PermissionHolder::getOrder));
         PermissionCache.permissionHierarchicalList = copy;
-        log.info("setPermissionHierarchicalList: {}", copy);
+        // log.info("setPermissionHierarchicalList: {}", copy);
     }
 
     public static Map<String, PermissionHolder> getPermissionCodePermissionMap() {

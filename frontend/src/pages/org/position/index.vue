@@ -6,21 +6,14 @@ import type { TableActionItem } from '~@/components/table-actions/index.vue'
 import { message } from 'ant-design-vue'
 import { deletePosition, listPositionPageable, updatePositionStatus } from '~@/api/org/position'
 import CopyableText from '~@/components/copyable-text/index.vue'
-import DictTag from '~@/components/dict-tag/index.vue'
 import SuperTableCard from '~@/components/super-table-card/index.vue'
 import TableActions from '~@/components/table-actions/index.vue'
-import { useDict } from '~@/composables/dict'
 import PositionEditModal from './components/position-edit-modal/index.vue'
 
-// 通用状态字典
-const statusFallbackMap = {
-  1: { label: '启用', color: 'success' },
-  0: { label: '停用', color: 'error' },
-}
-const { options: statusOptions } = useDict('sys_common_status', [
-  { label: '启用', value: 1, tagType: 'success' },
-  { label: '停用', value: 0, tagType: 'error' },
-])
+const statusOptions = [
+  { label: '启用', value: 1 },
+  { label: '停用', value: 0 },
+]
 
 // 表格列定义
 const columns: TableColumnType<PositionInfoVO>[] = [
@@ -85,11 +78,11 @@ const columns: TableColumnType<PositionInfoVO>[] = [
 ]
 
 // 查询表单 Schema
-const formSchema = computed<FormItemSchema[]>(() => [
+const formSchema: FormItemSchema[] = [
   { name: 'name', label: '岗位名称', type: 'input', placeholder: '请输入岗位名称' },
   { name: 'postCode', label: '岗位编码', type: 'input', placeholder: '请输入岗位编码' },
-  { name: 'status', label: '状态', type: 'select', placeholder: '请选择状态', options: statusOptions.value },
-])
+  { name: 'status', label: '状态', type: 'select', placeholder: '请选择状态', options: statusOptions },
+]
 
 const superRef = ref<InstanceType<typeof SuperTableCard> | null>(null)
 const editModalRef = ref<InstanceType<typeof PositionEditModal> | null>(null)
@@ -164,7 +157,9 @@ function buildRowActions(record: PositionInfoVO | Record<string, any>): TableAct
           <CopyableText :text="record.postCode" />
         </template>
         <template v-else-if="column.key === 'status'">
-          <DictTag dict-type="sys_common_status" :value="record.status" :fallback-map="statusFallbackMap" />
+          <a-tag :color="record.status === 1 ? 'success' : 'error'">
+            {{ record.status === 1 ? '启用' : '停用' }}
+          </a-tag>
         </template>
         <template v-else-if="column.key === 'action'">
           <TableActions :items="buildRowActions(record)" />
