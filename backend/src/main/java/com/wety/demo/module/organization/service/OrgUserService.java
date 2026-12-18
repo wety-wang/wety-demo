@@ -260,7 +260,7 @@ public class OrgUserService {
         String userName = addDTO.getUserName().trim();
         String primaryDeptCode = addDTO.getPrimaryDeptCode().trim();
 
-        if (accountEntityRepository.existsByLoginName(loginName)) {
+        if (accountEntityRepository.existsByLoginNameAndDeleted(loginName, GlobalConst.NOT)) {
             throw new CustomException("该登录名已存在");
         }
 
@@ -911,7 +911,7 @@ public class OrgUserService {
                 if (rawPassword.length() < minLength || rawPassword.length() > PASSWORD_MAX_LENGTH) {
                     throw new CustomException("密码长度必须在" + minLength + "到" + PASSWORD_MAX_LENGTH + "位之间");
                 }
-                if (accountEntityRepository.existsByLoginName(loginName)) {
+                if (accountEntityRepository.existsByLoginNameAndDeleted(loginName, GlobalConst.NOT)) {
                     throw new CustomException("登录名已存在：" + loginName);
                 }
                 deptEntityRepository.findByCodeAndDeleted(deptCode, GlobalConst.NOT)

@@ -7,8 +7,10 @@ import java.io.Serializable;
 import java.util.Date;
 
 /**
- * <p>注意：{@code account.login_name} 存在跨软删除记录的物理唯一索引 {@code uk_login_name}，
- * 新建/导入校验需感知历史已删除账号，故保留服务层显式 {@code deleted = 0} 查询过滤而不加全局 {@code @SQLRestriction}。</p>
+ * <p>注意：{@code account} 表通过虚拟生成列 {@code active_login_name} 上的唯一索引
+ * {@code uk_account_active_login_name} 仅对未删除记录（{@code deleted = 0}）强制登录名唯一，
+ * 软删除记录不占用唯一键，允许删除后复用原登录名；服务层所有正常业务查询及查重仍显式过滤
+ * {@code deleted = 0}，不加全局 {@code @SQLRestriction} 以便保留历史账号追溯能力。</p>
  *
  * @author wety
  */

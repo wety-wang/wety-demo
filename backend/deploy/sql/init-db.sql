@@ -69,6 +69,7 @@ CREATE TABLE `account`
     `id`                bigint(20)   NOT NULL AUTO_INCREMENT COMMENT '数据库主键',
     `code`              varchar(255) NOT NULL COMMENT '账户唯一识别，修改操作时必须带着',
     `login_name`        varchar(255) COMMENT '登录名/用户名',
+    `active_login_name` varchar(255) GENERATED ALWAYS AS (IF(`deleted` = 0, `login_name`, NULL)) VIRTUAL COMMENT '未删除账号唯一登录名（用于支持软删除后登录名复用）',
     `user_name`         varchar(255) COMMENT '用户姓名/真实姓名',
     `password`          varchar(255) COMMENT '密码',
     `disabled`          int(11)      NOT NULL DEFAULT 0 COMMENT '是否禁用：0未禁用 1已禁用',
@@ -83,7 +84,8 @@ CREATE TABLE `account`
     `update_time`       datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '修改时间',
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_code` (`code`) USING BTREE,
-    UNIQUE KEY `uk_login_name` (`login_name`) USING BTREE,
+    UNIQUE KEY `uk_account_active_login_name` (`active_login_name`) USING BTREE,
+    KEY `idx_account_login_name` (`login_name`) USING BTREE,
     KEY `idx_account_primary_dept` (`primary_dept_code`) USING BTREE,
     KEY `idx_account_deleted` (`deleted`) USING BTREE
 ) ENGINE = InnoDB

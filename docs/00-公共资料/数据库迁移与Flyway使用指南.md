@@ -51,6 +51,7 @@ spring:
 | `V2__scaffold_enhancements.sql` | `2` | 脚手架全栈能力增强（扩展 `account_session` / `general_resource`、新增通知与定时任务表） | `upgrade-v2-scaffold-enhancements.sql` |
 | `V3__allow_concurrent_session.sql` | `3` | 调整 `account_session.account_code` 为普通索引以支持多端并发登录，并写入孤儿临时文件清理内置任务 | `upgrade-v3-allow-concurrent-session.sql` |
 | `V4__trim_builtin_dicts.sql` | `4` | 软删除 5 组强业务状态字典（保留 `sys_notice_type`），并新增 `sys_job_group` 纯分类字典 | `upgrade-v4-trim-builtin-dicts.sql` |
+| `V5__allow_reusing_deleted_login_name.sql` | `5` | 调整 `account` 登录名唯一索引至虚拟列 `active_login_name`，支持软删除后登录名复用 | `upgrade-v5-allow-reusing-deleted-login-name.sql` |
 
 > **说明**：`backend/deploy/sql/init-db.sql` 为包含 `V0 + V1 + V2 + V3` 的最新全量建库基线；`backend/deploy/sql/rollback-v*.sql` 为人工应急回滚脚本；每次变更后可运行 `./scripts/check-sql-sync.sh` 校验迁移脚本与 `deploy/sql/` 的一致性。
 

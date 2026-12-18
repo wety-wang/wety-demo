@@ -22,7 +22,9 @@ import com.wety.demo.core.datascope.DataScopeChecker;
 import com.wety.demo.core.datascope.DataScopeEnum;
 import com.wety.demo.core.datascope.DataScopeResolver;
 import com.wety.demo.core.misc.AppThreadLocal;
+import com.wety.demo.common.excel.ExcelImportResultVO;
 import com.wety.demo.module.organization.dto.OrgUserAddDTO;
+import com.wety.demo.module.organization.dto.OrgUserImportExcelVO;
 import com.wety.demo.module.organization.dto.OrgUserResetPasswordDTO;
 import com.wety.demo.module.organization.dto.OrgUserStatusUpdateDTO;
 import com.wety.demo.module.organization.dto.OrgUserUpdateDTO;
@@ -119,7 +121,7 @@ class OrgUserServiceTest {
 
         DeptEntity dept = new DeptEntity();
         dept.setCode("dept-a");
-        when(accountEntityRepository.existsByLoginName("alice")).thenReturn(false);
+        when(accountEntityRepository.existsByLoginNameAndDeleted("alice", GlobalConst.NOT)).thenReturn(false);
         when(deptEntityRepository.findByCodeAndDeleted("dept-a", GlobalConst.NOT)).thenReturn(Optional.of(dept));
         doReturn("$2a$10$mockedBcryptHash").when(orgUserService).encodeDecryptedPassword("cipher-pass");
 
@@ -255,7 +257,7 @@ class OrgUserServiceTest {
         DeptEntity dept = new DeptEntity();
         dept.setCode("dept-a");
         RoleEntity role = buildRole("r-1", "普通角色", DataScopeEnum.SELF.getCode());
-        when(accountEntityRepository.existsByLoginName("bob")).thenReturn(false);
+        when(accountEntityRepository.existsByLoginNameAndDeleted("bob", GlobalConst.NOT)).thenReturn(false);
         when(deptEntityRepository.findByCodeAndDeleted("dept-a", GlobalConst.NOT)).thenReturn(Optional.of(dept));
         when(roleEntityRepository.findByCodeInAndDeleted(Set.of("r-1"), GlobalConst.NOT))
                 .thenReturn(Collections.singletonList(role));
@@ -283,7 +285,7 @@ class OrgUserServiceTest {
 
         DeptEntity dept = new DeptEntity();
         dept.setCode("dept-a");
-        when(accountEntityRepository.existsByLoginName("charlie")).thenReturn(false);
+        when(accountEntityRepository.existsByLoginNameAndDeleted("charlie", GlobalConst.NOT)).thenReturn(false);
         when(deptEntityRepository.findByCodeAndDeleted("dept-a", GlobalConst.NOT)).thenReturn(Optional.of(dept));
 
         RoleEntity opRole = buildRole("r-mgr", "部门主管", DataScopeEnum.DEPT.getCode());
@@ -407,6 +409,61 @@ class OrgUserServiceTest {
 
         when(passwordEncoder.encode("Pass123456")).thenReturn("encoded-10");
         assertEquals("encoded-10", orgUserService.encodeDecryptedPassword(SM2Utils.encrypt("Pass123456")));
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void add_shouldCheckActiveLoginNameOnlyAndRejectActiveDuplicate() {
+        AccountEntity operator = buildAccount("acc-mgr", "dept-a", GlobalConst.NOT, AccountTypeConst.NORMAL);
+        AppThreadLocal.getInstance().putCurrentAccount(operator);
+
+        when(accountEntityRepository.existsByLoginNameAndDeleted("alice", GlobalConst.NOT)).thenReturn(true);
+
+        OrgUserAddDTO dto = new OrgUserAddDTO();
+        dto.setLoginName("alice");
+        dto.setUserName("Alice");
+        dto.setPassword("cipher-pass");
+        dto.setPrimaryDeptCode("dept-a");
+
+        CustomException ex = assertThrows(CustomException.class, () -> orgUserService.add(dto));
+        assertTrue(ex.getMessage().contains("已存在"));
+        verify(accountEntityRepository, never()).existsByLoginName("alice");
+        verify(accountEntityRepository, never()).save(any());
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void importUsers_shouldAllowReusingDeletedLoginNameAndRejectActiveDuplicate() {
+        AccountEntity admin = buildAccount("acc-admin", "dept-root", GlobalConst.YESI, AccountTypeConst.ADMIN);
+        AppThreadLocal.getInstance().putCurrentAccount(admin);
+
+        DeptEntity dept = new DeptEntity();
+        dept.setCode("dept-a");
+        when(accountEntityRepository.existsByLoginNameAndDeleted("reusedUser", GlobalConst.NOT)).thenReturn(false);
+        when(accountEntityRepository.existsByLoginNameAndDeleted("activeUser", GlobalConst.NOT)).thenReturn(true);
+        when(deptEntityRepository.findByCodeAndDeleted("dept-a", GlobalConst.NOT)).thenReturn(Optional.of(dept));
+        when(passwordEncoder.encode("Pass123456")).thenReturn("$2a$10$encoded");
+
+        OrgUserImportExcelVO reusableRow = new OrgUserImportExcelVO();
+        reusableRow.setLoginName("reusedUser");
+        reusableRow.setUserName("Reused");
+        reusableRow.setPassword("Pass123456");
+        reusableRow.setPrimaryDeptCode("dept-a");
+
+        OrgUserImportExcelVO duplicateRow = new OrgUserImportExcelVO();
+        duplicateRow.setLoginName("activeUser");
+        duplicateRow.setUserName("Active");
+        duplicateRow.setPassword("Pass123456");
+        duplicateRow.setPrimaryDeptCode("dept-a");
+
+        ExcelImportResultVO result = orgUserService.importUsers(Arrays.asList(reusableRow, duplicateRow));
+
+        assertEquals(2, result.getTotalCount());
+        assertEquals(1, result.getSuccessCount());
+        assertEquals(1, result.getFailCount());
+        assertTrue(result.getErrors().get(0).getMessage().contains("activeUser"));
+        verify(accountEntityRepository, never()).existsByLoginName(any());
+        verify(accountEntityRepository).save(any(AccountEntity.class));
     }
 
     private RoleEntity buildRole(String code, String name, int dataScope) {

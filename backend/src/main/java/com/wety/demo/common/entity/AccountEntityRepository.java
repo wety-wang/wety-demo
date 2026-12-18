@@ -21,10 +21,22 @@ public interface AccountEntityRepository extends JpaRepository<AccountEntity, Lo
 
     Page<AccountEntity> findAll(CriteriaQueryObject queryParam, Pageable pageable);
 
+    /**
+     * @deprecated 未过滤软删除状态，业务查询请改用 {@link #findByLoginNameAndDeleted(String, Integer)}。
+     */
+    @Deprecated
     Optional<AccountEntity> findFirstByLoginName(String accountName);
 
+    /**
+     * @deprecated 未过滤软删除状态，业务查重请改用 {@link #existsByLoginNameAndDeleted(String, Integer)}。
+     */
+    @Deprecated
     boolean existsByLoginName(String loginName);
 
+    /**
+     * @deprecated 未过滤软删除状态，同登录名可能存在历史已删除记录，业务查询请改用 {@link #findByLoginNameAndDeleted(String, Integer)}。
+     */
+    @Deprecated
     Optional<AccountEntity> findByLoginName(String loginName);
 
     @Query(value = "select code from AccountEntity where loginName like %?1% ")
