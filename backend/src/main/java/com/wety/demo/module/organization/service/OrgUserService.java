@@ -31,6 +31,7 @@ import com.wety.demo.core.datascope.DataScopeContext;
 import com.wety.demo.core.datascope.DataScopeEnum;
 import com.wety.demo.core.datascope.DataScopeResolver;
 import com.wety.demo.core.misc.AppThreadLocal;
+import com.wety.demo.module.organization.converter.OrgUserConverter;
 import com.wety.demo.module.organization.dto.AccountCriteriaQuery;
 import com.wety.demo.module.organization.dto.OrgUserAddDTO;
 import com.wety.demo.module.organization.dto.OrgUserPageQueryDTO;
@@ -280,7 +281,7 @@ public class OrgUserService {
         String encodedPassword = encodeDecryptedPassword(addDTO.getPassword());
         Date now = new Date();
 
-        AccountEntity entity = new AccountEntity();
+        AccountEntity entity = OrgUserConverter.INSTANCE.toEntity(addDTO);
         entity.setCode(UUIDGenerator.generatorUUID());
         entity.setLoginName(loginName);
         entity.setUserName(userName);
@@ -539,7 +540,7 @@ public class OrgUserService {
         // 4. 组装结果列表
         List<OrgUserInfoVO> result = new ArrayList<>(accounts.size());
         for (AccountEntity account : accounts) {
-            OrgUserInfoVO vo = new OrgUserInfoVO(account);
+            OrgUserInfoVO vo = OrgUserConverter.INSTANCE.toInfoVo(account);
             if (StringUtils.isNotBlank(account.getPrimaryDeptCode())) {
                 vo.setPrimaryDeptName(deptNameMap.get(account.getPrimaryDeptCode()));
             }
@@ -951,5 +952,36 @@ public class OrgUserService {
         result.setSuccessCount(successCount);
         result.setFailCount(result.getErrors().size());
         return result;
+    }
+
+    /**
+     * 构建用户导入模板所需的动态下拉选项（按当前用户数据权限过滤可用部门编码）。
+     *
+     * @return 列索引（0-based）与可选列表映射
+     */
+    public Map<Integer, List<String>> buildImportTemplateDropdowns() {
+        List<DeptEntity> depts = deptEntityRepository.findAllByStatusAndDeleted(GlobalConst.YESI, GlobalConst.NOT);
+        if (CollectionUtils.isEmpty(depts)) {
+            return Collections.emptyMap();
+        }
+        AccountEntity currentAccount = AppThreadLocal.getInstance().getCurrentAccount();
+        boolean superAdmin = isSuperAdmin(currentAccount);
+        DataScopeContext scope = (!superAdmin && dataScopeResolver != null)
+                ? dataScopeResolver.resolve(currentAccount, "primaryDeptCode", "code")
+                : null;
+        Set<String> allowedDeptCodes = scope != null ? scope.getAllowedDeptCodes() : null;
+        boolean restrictDept = !superAdmin && scope != null && !scope.isAll();
+
+        List<String> deptCodes = depts.stream()
+                .map(DeptEntity::getCode)
+                .filter(StringUtils::isNotBlank)
+                .filter(code -> !restrictDept || (allowedDeptCodes != null && allowedDeptCodes.contains(code)))
+                .distinct()
+                .toList();
+        if (deptCodes.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        // OrgUserImportExcelVO 中第 4 列（index=3）为主部门编码
+        return Map.of(3, deptCodes);
     }
 }

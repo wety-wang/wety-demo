@@ -251,18 +251,40 @@ function reconcileOrderKeys(sourceKeys: Array<string | number>, saved?: Array<st
   if (!saved?.length)
     return [...sourceKeys]
   const sourceSet = new Set(sourceKeys)
-  const validSaved = saved.filter(k => sourceSet.has(k))
-  const savedSet = new Set(validSaved)
-  const remaining = sourceKeys.filter(k => !savedSet.has(k))
-  return [...validSaved, ...remaining]
+  const result = saved.filter(k => sourceSet.has(k))
+  const resultSet = new Set(result)
+  for (let i = 0; i < sourceKeys.length; i++) {
+    const key = sourceKeys[i]
+    if (resultSet.has(key))
+      continue
+    // 将代码新增列插在最近一个前置已知列之后，保持自然列顺序
+    let insertAt = 0
+    for (let prev = i - 1; prev >= 0; prev--) {
+      const idx = result.indexOf(sourceKeys[prev])
+      if (idx !== -1) {
+        insertAt = idx + 1
+        break
+      }
+    }
+    result.splice(insertAt, 0, key)
+    resultSet.add(key)
+  }
+  return result
 }
 
-function reconcileVisibleKeys(sourceKeys: Array<string | number>, saved?: Array<string | number>) {
+function reconcileVisibleKeys(
+  sourceKeys: Array<string | number>,
+  saved?: Array<string | number>,
+  knownOrderKeys?: Array<string | number>,
+) {
   if (!saved)
     return [...sourceKeys]
   const sourceSet = new Set(sourceKeys)
   const validSaved = saved.filter(k => sourceSet.has(k))
-  return Array.from(new Set([...validSaved, ...disabledKeyList.value]))
+  const knownSet = knownOrderKeys?.length ? new Set(knownOrderKeys) : null
+  // 代码新增列（不在旧持久化 orderKeys 中）默认展示，避免历史缓存吞掉新列
+  const newlyAdded = knownSet ? sourceKeys.filter(k => !knownSet.has(k)) : []
+  return Array.from(new Set([...validSaved, ...newlyAdded, ...disabledKeyList.value]))
 }
 
 // 列状态：顺序、显隐、宽度覆盖、固定位置覆盖
@@ -270,7 +292,11 @@ const columnOrderKeys = ref<Array<string | number>>(reconcileOrderKeys(allColumn
 const columnWidthMap = ref<Record<string, number>>({ ...(initialPersisted.widths || {}) })
 const columnFixedMap = ref<Record<string, ColumnFixedOverride>>({ ...(initialPersisted.fixedMap || {}) })
 
-const initialVisible = reconcileVisibleKeys(allColumnKeys.value, initialPersisted.visibleKeys)
+const initialVisible = reconcileVisibleKeys(
+  allColumnKeys.value,
+  initialPersisted.visibleKeys,
+  initialPersisted.orderKeys,
+)
 const columnSelectState = reactive({
   indeterminate: initialVisible.length > 0 && initialVisible.length < allColumnKeys.value.length,
   checkAll: initialVisible.length === allColumnKeys.value.length,
@@ -290,10 +316,15 @@ const persistColumnsStateDebounced = useDebounceFn(() => {
 // 当外部 columns 变更时，平滑融合新增列并保留已持久化状态
 watch(
   allColumnKeys,
-  (nextKeys) => {
+  (nextKeys, prevKeys) => {
     const saved = readPersistState()
+    const knownKeys = prevKeys?.length ? prevKeys : saved.orderKeys
     columnOrderKeys.value = reconcileOrderKeys(nextKeys, columnOrderKeys.value.length ? columnOrderKeys.value : saved.orderKeys)
-    const enforcedVisible = reconcileVisibleKeys(nextKeys, columnSelectState.checkList.length ? columnSelectState.checkList : saved.visibleKeys)
+    const enforcedVisible = reconcileVisibleKeys(
+      nextKeys,
+      columnSelectState.checkList.length ? columnSelectState.checkList : saved.visibleKeys,
+      knownKeys,
+    )
     columnSelectState.checkList = enforcedVisible
     columnSelectState.indeterminate = enforcedVisible.length > 0 && enforcedVisible.length < nextKeys.length
     columnSelectState.checkAll = enforcedVisible.length === nextKeys.length

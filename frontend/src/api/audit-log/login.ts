@@ -13,6 +13,7 @@ export interface LoginLogInfoVO {
   description?: string
   lastOperationTime?: string
   clientIp?: string
+  loginLocation?: string
   logoutTime?: string
   userAgent?: string
 }

@@ -9,9 +9,11 @@ import com.wety.demo.common.entity.LoginAuditLogEntity;
 import com.wety.demo.common.entity.LoginAuditLogEntityRepository;
 import com.wety.demo.common.exception.CustomException;
 import com.wety.demo.common.response.PageResult;
+import com.wety.demo.common.util.IpLocationUtils;
 import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.datascope.DataScope;
 import com.wety.demo.core.misc.AppThreadLocal;
+import com.wety.demo.module.auditlog.converter.LoginLogConverter;
 import com.wety.demo.module.auditlog.dto.LoginLogPageQueryDTO;
 import com.wety.demo.module.auditlog.vo.LoginLogExportExcelVO;
 import com.wety.demo.module.auditlog.vo.LoginLogInfoVO;
@@ -51,7 +53,7 @@ public class LoginLogService {
     /** 分页查询允许排序字段白名单。 */
     private static final Set<String> ALLOWED_SORT_COLUMNS = Set.of(
             "id", "code", "accountCode", "accountLoginName", "accountName",
-            "result", "clientIp", "operationTime", "lastOperationTime", "logoutTime"
+            "result", "clientIp", "loginLocation", "operationTime", "lastOperationTime", "logoutTime"
     );
 
     @Resource
@@ -87,7 +89,7 @@ public class LoginLogService {
         Page<LoginAuditLogEntity> entityPage = loginAuditLogEntityRepository.findAll(queryDTO, pageable);
         Map<String, String> deptNameMap = loadDeptNameMap(entityPage.getContent());
         return PageResult.of(entityPage, entity -> {
-            LoginLogInfoVO vo = new LoginLogInfoVO(entity);
+            LoginLogInfoVO vo = LoginLogConverter.INSTANCE.toInfoVo(entity);
             if (StringUtils.isNotBlank(entity.getDeptCode())) {
                 vo.setDeptName(deptNameMap.get(entity.getDeptCode()));
             }
@@ -111,7 +113,7 @@ public class LoginLogService {
             safeQuery.setPageSize(200);
             PageResult<LoginLogInfoVO> page = listLoginLogPageable(safeQuery);
             for (LoginLogInfoVO vo : page.getContent()) {
-                rows.add(LoginLogExportExcelVO.from(vo));
+                rows.add(LoginLogConverter.INSTANCE.toExportVo(vo));
             }
             if (!page.hasNext()) {
                 break;
@@ -182,7 +184,9 @@ public class LoginLogService {
         LoginAuditLogEntity logEntity = new LoginAuditLogEntity();
         logEntity.setCode(UUIDGenerator.generatorUUID());
         logEntity.setOperationTime(new Date());
-        logEntity.setClientIp(AppThreadLocal.getInstance().getClientIp());
+        String clientIp = AppThreadLocal.getInstance().getClientIp();
+        logEntity.setClientIp(clientIp);
+        logEntity.setLoginLocation(IpLocationUtils.resolve(clientIp));
         logEntity.setDescription(content);
         logEntity.setResult(result);
         if (targetAccount != null) {

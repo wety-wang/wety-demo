@@ -16,10 +16,10 @@ async function queryLoginLogs(params: Record<string, any>) {
   return listLoginLogPageable(params as any)
 }
 
-// 结果枚举映射
+// 结果枚举映射（对齐后端 GlobalConst.SUCCESS / GlobalConst.FAIL）
 const ResultMap: Record<any, { label: string, value: string, color: string }> = {
   'success': { label: '成功', value: 'success', color: 'success' },
-  'faild': { label: '失败', value: 'faild', color: 'error' },
+  'fail': { label: '失败', value: 'fail', color: 'error' },
 }
 
 // 列定义
@@ -34,24 +34,35 @@ const columns: TableColumnType<LoginLogInfoVO>[] = [
     },
     fixed: 'left',
   },
-  { title: '登录名', dataIndex: 'accountLoginName', width: 110, sorter: true },
-  { title: '用户名', dataIndex: 'accountName', width: 120, sorter: true },
-  { title: '所属部门', dataIndex: 'deptName', width: 130, ellipsis: { showTitle: true }, customRender: ({ text }) => text || '-' },
-  { title: '客户端IP', dataIndex: 'clientIp', width: 130 },
+  { title: '登录名', dataIndex: 'accountLoginName', width: 105, sorter: true },
+  { title: '用户名', dataIndex: 'accountName', width: 110, sorter: true },
+  { title: '所属部门', dataIndex: 'deptName', width: 120, ellipsis: { showTitle: true }, customRender: ({ text }) => text || '-' },
+  {
+    title: '客户端IP',
+    dataIndex: 'clientIp',
+    width: 220,
+    ellipsis: { showTitle: true },
+    customRender: ({ record }) => {
+      if (!record.clientIp)
+        return '-'
+      return record.loginLocation ? `${record.clientIp} (${record.loginLocation})` : record.clientIp
+    },
+  },
   {
     title: '结果',
     dataIndex: 'result',
-    width: 90,
+    width: 80,
     align: 'center',
     customRender: ({ text }) => {
-      const meta = ResultMap[text] ?? { label: String(text ?? ''), color: 'default' }
+      const normalized = text === 'faild' ? 'fail' : text
+      const meta = ResultMap[normalized] ?? { label: String(text ?? ''), color: 'default' }
       return h(Tag, { color: meta.color }, { default: () => meta.label })
     },
   },
   {
     title: '登录时间',
     dataIndex: 'operationTime',
-    width: 170,
+    width: 165,
     sorter: true,
     customRender: ({ text }) => (text ? dayjs(text).format('YYYY-MM-DD HH:mm:ss') : ''),
   },
@@ -59,7 +70,7 @@ const columns: TableColumnType<LoginLogInfoVO>[] = [
     title: '描述',
     dataIndex: 'description',
     ellipsis: { showTitle: true },
-    width: 220,
+    width: 200,
     resizable: true,
   },
 ]

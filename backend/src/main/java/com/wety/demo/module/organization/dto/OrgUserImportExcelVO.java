@@ -2,6 +2,7 @@ package com.wety.demo.module.organization.dto;
 
 import cn.idev.excel.annotation.ExcelProperty;
 import cn.idev.excel.annotation.write.style.ColumnWidth;
+import com.wety.demo.common.excel.ExcelSelected;
 
 /**
  * 组织架构用户 Excel 导入行模型。
@@ -34,6 +35,7 @@ public class OrgUserImportExcelVO {
 
     @ExcelProperty("状态(正常/禁用)")
     @ColumnWidth(16)
+    @ExcelSelected(source = {"正常", "禁用"}, promptTitle = "状态选择", promptContent = "请选择“正常”或“禁用”")
     private String statusLabel;
 
     public String getLoginName() {

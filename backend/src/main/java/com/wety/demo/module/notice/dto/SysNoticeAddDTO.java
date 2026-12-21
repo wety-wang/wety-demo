@@ -1,5 +1,6 @@
 package com.wety.demo.module.notice.dto;
 
+import com.wety.demo.core.validation.NoHtml;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -16,6 +17,7 @@ public class SysNoticeAddDTO {
     /** 通知标题。 */
     @NotBlank(message = "通知标题不能为空")
     @Size(max = 200, message = "通知标题长度不能超过200")
+    @NoHtml(message = "通知标题不能包含 HTML 标签或脚本")
     @Schema(description = "通知标题")
     private String title;
 

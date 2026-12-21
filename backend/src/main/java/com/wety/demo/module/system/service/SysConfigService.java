@@ -53,6 +53,12 @@ public class SysConfigService {
     /** 用户密码最小长度参数键名。 */
     public static final String KEY_PASSWORD_MIN_LENGTH = "sys.password.minLength";
 
+    /** 登录 IP 白名单参数键名（英文逗号分隔的 IP/CIDR，留空表示不启用白名单限制）。 */
+    public static final String KEY_SECURITY_IP_WHITELIST = "security.ip.whitelist";
+
+    /** 登录 IP 黑名单参数键名（英文逗号分隔的 IP/CIDR，优先级高于白名单）。 */
+    public static final String KEY_SECURITY_IP_BLACKLIST = "security.ip.blacklist";
+
     /** 非内置参数标识。 */
     private static final Integer BUILT_IN_NO = GlobalConst.NOT;
 

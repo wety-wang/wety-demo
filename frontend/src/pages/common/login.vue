@@ -30,6 +30,7 @@ const codeLoading = shallowRef(false)
 const resetCounter = 60
 const submitLoading = shallowRef(false)
 const errorAlert = shallowRef(false)
+const errorAlertMessage = ref('')
 const bubbleCanvas = ref<HTMLCanvasElement>()
 const appTitle = computed(() => layoutSetting.value.title || publicConfig.value.siteName || import.meta.env.VITE_GLOB_APP_TITLE || 'Wety Admin')
 const captchaEnabled = computed(() => publicConfig.value.captchaEnabled)
@@ -79,6 +80,7 @@ async function getCode() {
 async function submit() {
   submitLoading.value = true
   errorAlert.value = false
+  errorAlertMessage.value = ''
   let loginAttempted = false
   try {
     await formRef.value?.validate()
@@ -133,8 +135,10 @@ async function submit() {
     })
   }
   catch (e) {
-    if (e instanceof AxiosError)
+    if (loginAttempted || e instanceof AxiosError) {
       errorAlert.value = true
+      errorAlertMessage.value = e instanceof Error && e.message ? e.message : ''
+    }
 
     // 账号密码登录请求失败后，仅在开启验证码时刷新图形验证码并清空已输入验证码
     if (loginAttempted && loginModel.type === 'account' && captchaEnabled.value) {
@@ -225,11 +229,11 @@ onBeforeUnmount(() => {
               <!-- 判断是否存在error -->
               <a-alert
                 v-if="errorAlert && loginModel.type === 'account'" mb-24px
-                message="账户或密码错误" type="error" show-icon
+                :message="errorAlertMessage || '账户或密码错误'" type="error" show-icon
               />
               <a-alert
                 v-if="errorAlert && loginModel.type === 'mobile'" mb-24px
-                message="验证码或手机号错误" type="error" show-icon
+                :message="errorAlertMessage || '验证码或手机号错误'" type="error" show-icon
               />
               <template v-if="loginModel.type === 'account'">
                 <a-form-item name="loginName" :rules="[{ required: true, message: '请输入用户名！' }]">

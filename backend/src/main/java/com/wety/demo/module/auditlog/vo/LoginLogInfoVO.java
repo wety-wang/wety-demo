@@ -45,11 +45,17 @@ public class LoginLogInfoVO {
     @Schema(description = "客户端IP")
     private String clientIp;
 
+    @Schema(description = "登录地点")
+    private String loginLocation;
+
     @Schema(description = "退出登录时间")
     private Date logoutTime;
 
     @Schema(description = "User-Agent")
     private String userAgent;
+
+    public LoginLogInfoVO() {
+    }
 
     /**
      * 通过登录日志实体构造VO
@@ -64,6 +70,7 @@ public class LoginLogInfoVO {
         this.description = entity.getDescription();
         this.lastOperationTime = entity.getLastOperationTime();
         this.clientIp = entity.getClientIp();
+        this.loginLocation = entity.getLoginLocation();
         this.logoutTime = entity.getLogoutTime();
         this.userAgent = entity.getUserAgent();
     }
@@ -146,6 +153,14 @@ public class LoginLogInfoVO {
 
     public void setClientIp(String clientIp) {
         this.clientIp = clientIp;
+    }
+
+    public String getLoginLocation() {
+        return loginLocation;
+    }
+
+    public void setLoginLocation(String loginLocation) {
+        this.loginLocation = loginLocation;
     }
 
     public Date getLogoutTime() {

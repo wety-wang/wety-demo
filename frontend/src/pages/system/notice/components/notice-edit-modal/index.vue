@@ -47,7 +47,12 @@ function open(record?: SysNoticeVO) {
 }
 
 async function handleOk() {
-  await formRef.value?.validate()
+  try {
+    await formRef.value?.validate()
+  }
+  catch {
+    return
+  }
   confirmLoading.value = true
   try {
     if (isUpdate.value) {
@@ -70,6 +75,9 @@ async function handleOk() {
     }
     visible.value = false
     emit('ok')
+  }
+  catch {
+    // 业务校验或接口错误已由全局拦截器统一提示，保持弹窗开启供修改
   }
   finally {
     confirmLoading.value = false

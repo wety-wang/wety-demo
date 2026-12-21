@@ -245,6 +245,7 @@ CREATE TABLE `login_audit_log`
     `description`         varchar(255) COMMENT '操作描述',
     `operation_data`      varchar(255) COMMENT '操作数据',
     `client_ip`           varchar(255) COMMENT '客户端ip',
+    `login_location`      varchar(128) DEFAULT NULL COMMENT '登录地点（基于客户端IP离线解析）',
     `last_operation_time` datetime COMMENT '最后一次操作时间',
     `logout_time`         datetime COMMENT '主动退出登陆时间',
     `user_agent`          varchar(2048) COMMENT 'User-Agent信息',
@@ -401,7 +402,9 @@ CREATE TABLE `sys_config`
 INSERT INTO `sys_config` (`code`, `config_key`, `config_name`, `config_value`, `config_type`, `built_in`, `remark`, `deleted`)
 VALUES ('cfg-sys-site-name', 'sys.site.name', '系统名称', 'Wety Admin', 'STRING', 1, '系统展示名称', 0),
        ('cfg-sys-login-captcha', 'sys.login.captcha.enabled', '登录验证码开关', 'true', 'BOOLEAN', 1, '是否开启登录图形验证码校验', 0),
-       ('cfg-sys-pwd-min-len', 'sys.password.minLength', '密码最小长度', '6', 'NUMBER', 1, '用户密码最小长度限制', 0);
+       ('cfg-sys-pwd-min-len', 'sys.password.minLength', '密码最小长度', '6', 'NUMBER', 1, '用户密码最小长度限制', 0),
+       ('cfg-sys-ip-whitelist', 'security.ip.whitelist', '登录IP白名单', '', 'STRING', 1, '允许登录的客户端IP或CIDR网段（英文逗号分隔，留空表示不启用白名单限制）', 0),
+       ('cfg-sys-ip-blacklist', 'security.ip.blacklist', '登录IP黑名单', '', 'STRING', 1, '禁止登录的客户端IP或CIDR网段（英文逗号分隔，优先级高于白名单）', 0);
 
 -- --------------------------------------站内通知与平台公告表--------------------------------------
 DROP TABLE IF EXISTS `sys_notice`;

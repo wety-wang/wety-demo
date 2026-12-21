@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -155,5 +156,30 @@ class SysNoticeServiceTest {
 
         CustomException ex = assertThrows(CustomException.class, () -> sysNoticeService.add(invalidDto));
         assertTrue(ex.getMessage().contains("无效的通知类型"));
+    }
+
+    @Test
+    void add_shouldSanitizeRichTextAndRejectPureMaliciousScriptContent() {
+        SysNoticeAddDTO mixedDto = new SysNoticeAddDTO();
+        mixedDto.setTitle("安全公告");
+        mixedDto.setNoticeType(2);
+        mixedDto.setContent("<p>系统公告正文</p><script>alert(1)</script><img src=\"https://example.com/a.png\" onerror=\"alert(1)\">");
+
+        sysNoticeService.add(mixedDto);
+
+        ArgumentCaptor<SysNoticeEntity> captor = ArgumentCaptor.forClass(SysNoticeEntity.class);
+        verify(sysNoticeEntityRepository).save(captor.capture());
+        String savedContent = captor.getValue().getContent();
+        assertTrue(savedContent.contains("<p>系统公告正文</p>"));
+        assertFalse(savedContent.contains("<script"));
+        assertFalse(savedContent.contains("onerror"));
+
+        SysNoticeAddDTO pureScriptDto = new SysNoticeAddDTO();
+        pureScriptDto.setTitle("纯脚本测试");
+        pureScriptDto.setNoticeType(1);
+        pureScriptDto.setContent("<script>alert(document.cookie)</script>");
+
+        CustomException ex = assertThrows(CustomException.class, () -> sysNoticeService.add(pureScriptDto));
+        assertTrue(ex.getMessage().contains("非法脚本或为空"));
     }
 }

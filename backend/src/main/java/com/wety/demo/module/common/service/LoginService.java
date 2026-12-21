@@ -10,6 +10,7 @@ import com.wety.demo.common.entity.AccountSessionEntityRepository;
 import com.wety.demo.common.entity.DeptEntity;
 import com.wety.demo.common.entity.DeptEntityRepository;
 import com.wety.demo.common.exception.CustomException;
+import com.wety.demo.common.util.HttpServletRequestUtil;
 import com.wety.demo.common.util.SM2Utils;
 import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.common.util.VerifyCodeUtil;
@@ -119,6 +120,10 @@ public class LoginService {
             throw new CustomException("登录参数不完整，请重新确认", 400);
         }
 
+        String loginName = loginDTO.getLoginName().trim();
+        // 0. 校验客户端 IP 黑白名单规则（黑名单优先拒绝，白名单非空时须命中）
+        assertClientIpAllowed(loginName);
+
         // 1. 按系统参数开关决定是否校验单次有效无状态图形验证码
         if (isCaptchaEnabled()) {
             if (StringUtils.isBlank(loginDTO.getCheckCode())
@@ -129,7 +134,6 @@ public class LoginService {
         }
 
         // 2. 登录失败次数锁定检查
-        String loginName = loginDTO.getLoginName().trim();
         String failKey = normalizeFailKey(loginName);
         if (getLoginFailCount(failKey) >= maxLoginFailAttempts) {
             throw new CustomException("连续登录失败次数过多，账号已锁定 " + loginFailLockMinutes + " 分钟，请稍后再试", 400);
@@ -152,6 +156,31 @@ public class LoginService {
                     .ifPresent(accountVo::setPrimaryDeptName);
         }
         return accountVo;
+    }
+
+    /**
+     * 校验当前请求客户端 IP 是否被允许登录（黑名单优先拒绝，白名单配置非空时必须命中）。
+     */
+    private void assertClientIpAllowed(String loginName) {
+        if (sysConfigService == null) {
+            return;
+        }
+        String clientIp = AppThreadLocal.getInstance().getClientIp();
+        if (StringUtils.isBlank(clientIp)) {
+            return;
+        }
+        List<String> blacklist = HttpServletRequestUtil.parseIpRules(
+                sysConfigService.getStringValue(SysConfigService.KEY_SECURITY_IP_BLACKLIST, ""));
+        if (!blacklist.isEmpty() && HttpServletRequestUtil.matchesAnyRule(clientIp, blacklist)) {
+            loginLogService.addAuditLog(loginName, null, "客户端IP已被列入黑名单，禁止登录", GlobalConst.FAIL);
+            throw new CustomException("当前 IP 已被列入登录黑名单，禁止登录", 403);
+        }
+        List<String> whitelist = HttpServletRequestUtil.parseIpRules(
+                sysConfigService.getStringValue(SysConfigService.KEY_SECURITY_IP_WHITELIST, ""));
+        if (!whitelist.isEmpty() && !HttpServletRequestUtil.matchesAnyRule(clientIp, whitelist)) {
+            loginLogService.addAuditLog(loginName, null, "客户端IP不在登录白名单内，禁止登录", GlobalConst.FAIL);
+            throw new CustomException("当前 IP 不在登录白名单内，禁止登录", 403);
+        }
     }
 
     private AccountEntity authenticateAccount(String loginName, String encryptedPassword, String failKey) {

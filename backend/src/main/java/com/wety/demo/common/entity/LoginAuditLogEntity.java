@@ -55,6 +55,10 @@ public class LoginAuditLogEntity {
     @Column(name = "client_ip")
     private String clientIp;
 
+    @Schema(description = "登录地点（基于客户端IP离线解析）")
+    @Column(name = "login_location", length = 128)
+    private String loginLocation;
+
     @Schema(description = "最后一次操作时间，用于会话活跃度记录")
     @Column(name = "last_operation_time")
     private Date lastOperationTime;
@@ -145,6 +149,14 @@ public class LoginAuditLogEntity {
 
     public void setClientIp(String clientIp) {
         this.clientIp = clientIp;
+    }
+
+    public String getLoginLocation() {
+        return loginLocation;
+    }
+
+    public void setLoginLocation(String loginLocation) {
+        this.loginLocation = loginLocation;
     }
 
     public Date getLastOperationTime() {

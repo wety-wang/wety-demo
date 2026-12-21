@@ -2,6 +2,7 @@ package com.wety.demo.module.auditlog.vo;
 
 import cn.idev.excel.annotation.ExcelProperty;
 import cn.idev.excel.annotation.write.style.ColumnWidth;
+import org.apache.commons.lang3.StringUtils;
 
 import java.text.SimpleDateFormat;
 
@@ -23,7 +24,7 @@ public class LoginLogExportExcelVO {
     private String deptName;
 
     @ExcelProperty("客户端IP")
-    @ColumnWidth(16)
+    @ColumnWidth(26)
     private String clientIp;
 
     @ExcelProperty("结果")
@@ -48,7 +49,7 @@ public class LoginLogExportExcelVO {
         row.setAccountLoginName(vo.getAccountLoginName());
         row.setAccountName(vo.getAccountName());
         row.setDeptName(vo.getDeptName());
-        row.setClientIp(vo.getClientIp());
+        row.setClientIp(formatClientIpWithLocation(vo));
         row.setResult(vo.getResult());
         row.setDescription(vo.getDescription());
         if (vo.getOperationTime() != null) {
@@ -58,6 +59,17 @@ public class LoginLogExportExcelVO {
             row.setLogoutTime(fmt.format(vo.getLogoutTime()));
         }
         return row;
+    }
+
+    public static String formatClientIpWithLocation(LoginLogInfoVO vo) {
+        if (vo == null || StringUtils.isBlank(vo.getClientIp())) {
+            return "";
+        }
+        String ip = vo.getClientIp().trim();
+        if (StringUtils.isNotBlank(vo.getLoginLocation())) {
+            return ip + " (" + vo.getLoginLocation().trim() + ")";
+        }
+        return ip;
     }
 
     public String getAccountLoginName() {

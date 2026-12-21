@@ -224,7 +224,14 @@ public class OrgUserController {
         sample.setPhoneNumber("13800138000");
         sample.setEmail("zhangsan@example.com");
         sample.setStatusLabel("正常");
-        ExcelUtils.exportExcel(response, "用户导入模板", "用户导入", OrgUserImportExcelVO.class, List.of(sample));
+        ExcelUtils.exportExcel(
+                response,
+                "用户导入模板",
+                "用户导入",
+                OrgUserImportExcelVO.class,
+                List.of(sample),
+                orgUserService.buildImportTemplateDropdowns()
+        );
     }
 
     /**

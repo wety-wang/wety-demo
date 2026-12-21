@@ -453,4 +453,30 @@ class LoginServiceTest {
         assertNull(cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).get("tok-device-2"));
         assertNotNull(cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).get("tok-device-1"));
     }
+
+    @Test
+    void login_shouldEnforceIpBlacklistAndWhitelistRules() {
+        when(sysConfigService.getStringValue(SysConfigService.KEY_SECURITY_IP_BLACKLIST, ""))
+                .thenReturn("203.0.113.0/24");
+        AppThreadLocal.getInstance().setClientIp("203.0.113.55");
+
+        LoginDTO dto = new LoginDTO();
+        dto.setLoginName("admin");
+        dto.setPassword(SM2Utils.encrypt("RightPass1"));
+
+        CustomException blackEx = assertThrows(CustomException.class, () -> loginService.login(dto));
+        assertEquals(403, blackEx.getCode());
+        assertEquals("当前 IP 已被列入登录黑名单，禁止登录", blackEx.getMessage());
+        verify(loginLogService).addAuditLog(eq("admin"), eq(null), eq("客户端IP已被列入黑名单，禁止登录"), eq(GlobalConst.FAIL));
+
+        when(sysConfigService.getStringValue(SysConfigService.KEY_SECURITY_IP_BLACKLIST, ""))
+                .thenReturn("");
+        when(sysConfigService.getStringValue(SysConfigService.KEY_SECURITY_IP_WHITELIST, ""))
+                .thenReturn("10.0.0.0/8");
+
+        CustomException whiteEx = assertThrows(CustomException.class, () -> loginService.login(dto));
+        assertEquals(403, whiteEx.getCode());
+        assertEquals("当前 IP 不在登录白名单内，禁止登录", whiteEx.getMessage());
+        verify(loginLogService).addAuditLog(eq("admin"), eq(null), eq("客户端IP不在登录白名单内，禁止登录"), eq(GlobalConst.FAIL));
+    }
 }

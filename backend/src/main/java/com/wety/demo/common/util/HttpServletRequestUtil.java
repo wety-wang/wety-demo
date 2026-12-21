@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.lang3.StringUtils;
 
 import java.net.InetAddress;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -84,12 +85,19 @@ public class HttpServletRequestUtil {
         return remoteAddr;
     }
 
-    static boolean isTrustedProxy(String ip, List<String> trustedProxies) {
-        if (StringUtils.isBlank(ip) || trustedProxies == null || trustedProxies.isEmpty()) {
+    /**
+     * 判断指定 IP 是否命中规则列表（支持单 IP、通配 {@code *}、IPv4/IPv6 CIDR 网段及回环等效）。
+     *
+     * @param ip    目标 IP
+     * @param rules 规则列表
+     * @return 是否命中
+     */
+    public static boolean matchesAnyRule(String ip, List<String> rules) {
+        if (StringUtils.isBlank(ip) || rules == null || rules.isEmpty()) {
             return false;
         }
         String normalizedIp = normalizeIp(ip);
-        for (String rule : trustedProxies) {
+        for (String rule : rules) {
             if (StringUtils.isBlank(rule)) {
                 continue;
             }
@@ -107,6 +115,26 @@ public class HttpServletRequestUtil {
             }
         }
         return false;
+    }
+
+    /**
+     * 解析逗号分隔的 IP/CIDR 规则字符串为规范化列表。
+     *
+     * @param raw 逗号分隔配置字符串
+     * @return 规则列表
+     */
+    public static List<String> parseIpRules(String raw) {
+        if (StringUtils.isBlank(raw)) {
+            return List.of();
+        }
+        return Arrays.stream(raw.split(","))
+                .map(String::trim)
+                .filter(StringUtils::isNotBlank)
+                .toList();
+    }
+
+    static boolean isTrustedProxy(String ip, List<String> trustedProxies) {
+        return matchesAnyRule(ip, trustedProxies);
     }
 
     private static boolean matchesCidr(String ip, String cidr) {

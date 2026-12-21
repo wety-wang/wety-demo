@@ -9,8 +9,10 @@ import com.wety.demo.common.entity.SysNoticeReadEntity;
 import com.wety.demo.common.entity.SysNoticeReadEntityRepository;
 import com.wety.demo.common.exception.CustomException;
 import com.wety.demo.common.response.PageResult;
+import com.wety.demo.common.util.HtmlSanitizer;
 import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.misc.AppThreadLocal;
+import com.wety.demo.module.notice.converter.SysNoticeConverter;
 import com.wety.demo.module.notice.dto.SysNoticeAddDTO;
 import com.wety.demo.module.notice.dto.SysNoticePageQueryDTO;
 import com.wety.demo.module.notice.dto.SysNoticePublishDTO;
@@ -79,7 +81,7 @@ public class SysNoticeService {
             safeQuery.setPageSize(10);
         }
         Pageable pageable = safeQuery.getPageableWithDefault(ALLOWED_SORT_COLUMNS, Sort.Order.desc("updateTime"));
-        return PageResult.of(sysNoticeEntityRepository.findAll(safeQuery, pageable), SysNoticeVO::new);
+        return PageResult.of(sysNoticeEntityRepository.findAll(safeQuery, pageable), SysNoticeConverter.INSTANCE::toVo);
     }
 
     /**
@@ -93,15 +95,16 @@ public class SysNoticeService {
             throw new CustomException("通知标题与内容不能为空");
         }
         validateNoticeType(addDTO.getNoticeType());
+        String sanitizedContent = sanitizeNoticeContent(addDTO.getContent());
         String operator = currentAccountCode();
         Date now = new Date();
         boolean publishNow = Boolean.TRUE.equals(addDTO.getPublishNow());
 
-        SysNoticeEntity entity = new SysNoticeEntity();
+        SysNoticeEntity entity = SysNoticeConverter.INSTANCE.toEntity(addDTO);
         entity.setCode(UUIDGenerator.generatorUUID());
         entity.setTitle(addDTO.getTitle().trim());
         entity.setNoticeType(addDTO.getNoticeType());
-        entity.setContent(addDTO.getContent().trim());
+        entity.setContent(sanitizedContent);
         entity.setStatus(publishNow ? STATUS_PUBLISHED : STATUS_DRAFT);
         entity.setPublishTime(publishNow ? now : null);
         entity.setCreateUser(operator);
@@ -112,7 +115,7 @@ public class SysNoticeService {
         sysNoticeEntityRepository.save(entity);
 
         if (publishNow && noticeSseBroker != null) {
-            noticeSseBroker.broadcastNotice(new SysNoticeVO(entity));
+            noticeSseBroker.broadcastNotice(SysNoticeConverter.INSTANCE.toVo(entity));
         }
     }
 
@@ -127,10 +130,12 @@ public class SysNoticeService {
             throw new CustomException("通知编码不能为空");
         }
         validateNoticeType(updateDTO.getNoticeType());
+        String sanitizedContent = sanitizeNoticeContent(updateDTO.getContent());
         SysNoticeEntity entity = getUndeletedNotice(updateDTO.getCode().trim());
+        SysNoticeConverter.INSTANCE.updateEntity(updateDTO, entity);
         entity.setTitle(updateDTO.getTitle().trim());
         entity.setNoticeType(updateDTO.getNoticeType());
-        entity.setContent(updateDTO.getContent().trim());
+        entity.setContent(sanitizedContent);
         entity.setUpdateUser(currentAccountCode());
         entity.setUpdateTime(new Date());
         sysNoticeEntityRepository.save(entity);
@@ -157,7 +162,7 @@ public class SysNoticeService {
         sysNoticeEntityRepository.save(entity);
 
         if (STATUS_PUBLISHED == publishDTO.getStatus() && noticeSseBroker != null) {
-            noticeSseBroker.broadcastNotice(new SysNoticeVO(entity));
+            noticeSseBroker.broadcastNotice(SysNoticeConverter.INSTANCE.toVo(entity));
         }
     }
 
@@ -200,7 +205,7 @@ public class SysNoticeService {
                         .collect(Collectors.toSet());
 
         return PageResult.of(sysNoticeEntityRepository.findAll(queryDTO, pageable), entity -> {
-            SysNoticeVO vo = new SysNoticeVO(entity);
+            SysNoticeVO vo = SysNoticeConverter.INSTANCE.toVo(entity);
             vo.setRead(readNoticeCodes.contains(entity.getCode()));
             return vo;
         });
@@ -270,6 +275,14 @@ public class SysNoticeService {
         if (!toSave.isEmpty()) {
             sysNoticeReadEntityRepository.saveAll(toSave);
         }
+    }
+
+    private String sanitizeNoticeContent(String rawContent) {
+        String sanitized = HtmlSanitizer.sanitizeRichText(rawContent);
+        if (StringUtils.isBlank(sanitized)) {
+            throw new CustomException("通知内容包含非法脚本或为空", 400);
+        }
+        return sanitized;
     }
 
     private SysNoticeEntity getUndeletedNotice(String code) {

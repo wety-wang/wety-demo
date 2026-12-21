@@ -1,5 +1,6 @@
 package com.wety.demo.module.organization.dto;
 
+import com.wety.demo.core.validation.NoHtml;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -15,12 +16,14 @@ public class OrgUserAddDTO {
     /** 登录名（全局唯一）。 */
     @NotBlank(message = "登录名不能为空")
     @Size(max = 64, message = "登录名长度不能超过64")
+    @NoHtml(message = "登录名不能包含 HTML 标签或脚本")
     @Schema(description = "登录名", requiredMode = Schema.RequiredMode.REQUIRED)
     private String loginName;
 
     /** 姓名。 */
     @NotBlank(message = "用户姓名不能为空")
     @Size(max = 64, message = "用户姓名长度不能超过64")
+    @NoHtml(message = "用户姓名不能包含 HTML 标签或脚本")
     @Schema(description = "用户姓名", requiredMode = Schema.RequiredMode.REQUIRED)
     private String userName;
 
