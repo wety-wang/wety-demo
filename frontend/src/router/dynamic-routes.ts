@@ -10,6 +10,7 @@ export default [
     meta: {
       title: '仪表盘',
       icon: 'DashboardOutlined',
+      hideInMenu: true,
     },
     component: basicRouteMap.RouteView,
     children: [
@@ -46,6 +47,7 @@ export default [
     meta: {
       title: '表单页',
       icon: 'FormOutlined',
+      hideInMenu: true,
     },
     component: basicRouteMap.RouteView,
     children: [
@@ -82,6 +84,7 @@ export default [
     meta: {
       title: '链接',
       icon: 'LinkOutlined',
+      hideInMenu: true,
     },
     component: basicRouteMap.RouteView,
     children: [
@@ -120,6 +123,7 @@ export default [
     meta: {
       title: '菜单',
       icon: 'BarsOutlined',
+      hideInMenu: true,
     },
     component: basicRouteMap.RouteView,
     children: [
@@ -200,6 +204,7 @@ export default [
     meta: {
       title: '详情页',
       icon: 'ProfileOutlined',
+      hideInMenu: true,
     },
     component: basicRouteMap.RouteView,
     children: [
@@ -220,6 +225,7 @@ export default [
     meta: {
       title: '权限模块',
       icon: 'ClusterOutlined',
+      hideInMenu: true,
     },
     children: [
       {
@@ -257,6 +263,7 @@ export default [
     meta: {
       title: '异常页',
       icon: 'WarningOutlined',
+      hideInMenu: true,
     },
     children: [
       {
@@ -293,6 +300,7 @@ export default [
     meta: {
       title: '结果页',
       icon: 'CheckCircleOutlined',
+      hideInMenu: true,
     },
     component: basicRouteMap.RouteView,
     children: [
@@ -321,6 +329,7 @@ export default [
     meta: {
       title: '列表页',
       icon: 'TableOutlined',
+      hideInMenu: true,
     },
     component: basicRouteMap.RouteView,
     children: [
