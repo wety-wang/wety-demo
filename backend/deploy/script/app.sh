@@ -25,7 +25,7 @@ if [ -n "${APP_HOME:-}" ]; then
 elif [ -f "$SCRIPT_DIR/${APP_NAME:-backend-1.0.0.jar}" ]; then
     APP_HOME="$SCRIPT_DIR"
 else
-    # 兼容直接从 backend/deploy/script/ 目录执行且 jar 位于 backend/target/ 的场景
+    # 兼容直接从 backend/deploy/script/ 目录执行且 jar 位于同级或启动模块目录的场景
     APP_HOME="$SCRIPT_DIR"
 fi
 

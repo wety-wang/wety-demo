@@ -10,17 +10,16 @@
 
 ```text
 wety-demo/
-├── backend/                     # Spring Boot 后端服务
+├── backend/                     # Spring Boot Maven 多模块聚合后端服务
+│   ├── pom.xml                  # 聚合父 POM（版本与依赖管理）
+│   ├── demo-common/             # 通用常量、异常、JPA 基类、脱敏、工具类与底座 Entity/Repository
+│   ├── demo-framework/          # 过滤器链、认证授权扫描器、DataScope、AOP、缓存、全局响应/异常
+│   ├── demo-system/             # 系统底座业务模块（common/organization/user/system/auditlog/file/job/notice）
+│   ├── demo-biz/                # 二开业务模块（含业务开发示例）
+│   ├── demo-admin/              # 唯一启动装配模块（Application.java、application*.yaml、db/migration）
 │   ├── deploy/
 │   │   ├── script/app.sh        # 服务启停脚本（支持 start/stop/restart/status）
 │   │   └── sql/                 # init-db.sql 及增量 upgrade/rollback SQL 脚本
-│   ├── src/main/java/com/wety/demo/
-│   │   ├── Application.java     # Spring Boot 启动类
-│   │   ├── common/              # 通用常量、实体与 Repository、异常、JPA 基类、响应模型、工具（SM2 等）
-│   │   ├── core/                # 过滤器链、认证授权扫描器、DataScope、AOP、Caffeine 缓存、全局响应/异常
-│   │   └── module/              # 业务模块（common/organization/user/system/auditlog/file）
-│   ├── src/main/resources/      # application*.yaml 与 log4j.xml
-│   ├── src/test/java/           # 单元测试
 │   └── Dockerfile               # 后端多阶段构建镜像定义
 ├── frontend/                    # Vue 3 管理后台前端
 │   ├── deploy/nginx.conf        # 生产 Nginx SPA 路由与 /api/ 反向代理配置
@@ -120,7 +119,7 @@ flowchart LR
    - Node.js **20.15+**（推荐 22）、pnpm **10.17.1**
 
 2. **初始化数据库**：
-   - **方式 A（推荐，Flyway 自动迁移）**：仅创建空库，启动后端时将自动按顺序执行 `backend/src/main/resources/db/migration/` 下的 `V0` → `V1` → `V2` 脚本：
+   - **方式 A（推荐，Flyway 自动迁移）**：仅创建空库，启动后端时将自动按顺序执行 `backend/demo-admin/src/main/resources/db/migration/` 下的迁移脚本：
      ```bash
      mysql -h 127.0.0.1 -P 3307 -u root -p -e "CREATE DATABASE IF NOT EXISTS wety_demo DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;"
      ```
@@ -132,9 +131,9 @@ flowchart LR
 
 3. **启动后端**（默认端口 `6676`，激活 `dev` profile）：
    ```bash
-   mvn -f backend/pom.xml spring-boot:run
+   mvn -f backend/pom.xml -pl demo-admin -am spring-boot:run
    ```
-   或先运行后端单元测试：
+   或先运行全模块后端单元测试：
    ```bash
    mvn -f backend/pom.xml test
    ```
@@ -193,7 +192,7 @@ flowchart LR
 - **后端打包与启停**：
   ```bash
   mvn -B -DskipTests -f backend/pom.xml clean package
-  # 将 backend/target/backend-1.0.0.jar 与 backend/deploy/script/app.sh 部署到目标目录
+  # 将 backend/demo-admin/target/backend-1.0.0.jar 与 backend/deploy/script/app.sh 部署到目标目录
   export DB_URL='jdbc:mysql://<db-host>:3306/<db-name>?useUnicode=true&characterEncoding=UTF-8&useSSL=false&serverTimezone=Asia/Shanghai'
   export DB_USERNAME='<db-user>'
   export DB_PASSWORD='<db-password>'

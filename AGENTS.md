@@ -47,9 +47,21 @@
 - 禁止在仓库根目录创建 `task_plan.md`、`findings.md` 或 `progress.md`。任务结束前必须检查三个文件均位于对应的 `docs/90-工作区/<YYYY-MM-DD-主题>/` 目录，且仓库根目录不存在同名文件，并在最终回复中列出文件位置。
 - 双索引解耦更新：新建、修改或移动正式需求/公共文档（`00-*`～`89-*`）时更新 `docs/README.md`；新建、更新或归档 VibeCoding 工具过程记录时只更新 `docs/90-工作区/README.md`（不向 `docs/README.md` 追加历史过程流水账）。
 
-## 3. 后端分层规范
+## 3. 后端分层与多模块规范
 
-新增业务模块遵循：
+后端采用 Maven 多模块单体架构（聚合于 `backend/pom.xml`），模块依赖严格单向：
+
+```text
+demo-admin -> (demo-system, demo-biz) -> demo-framework -> demo-common
+```
+
+- **`demo-common`**：通用常量、异常、通用 DTO/VO、统一响应、JPA 查询底座、敏感数据脱敏、工具类，以及既有底座实体与 Repository（`com.wety.demo.common.entity`）。
+- **`demo-framework`**：认证/鉴权扫描器、Servlet Filter 链、AOP（操作审计 SPI、防重限流）、DataScope 数据权限引擎、缓存与 Redis 配置、全局响应与异常处理、输入校验。
+- **`demo-system`**：系统底座业务模块（`common`、`organization`、`user`、`system`、`auditlog`、`file`、`job`、`notice`）。
+- **`demo-biz`**：二开业务模块（独立承载新增业务域与业务示例，不污染底座）。
+- **`demo-admin`**：唯一启动装配模块（`Application.java`、`application*.yaml`、`log4j*.xml`、`db/migration/`），构建单一可执行 JAR。
+
+新增业务模块遵循（默认放在 `demo-biz` 下）：
 
 ```text
 Entity -> DAO -> Service -> Controller
@@ -58,8 +70,8 @@ Entity -> DAO -> Service -> Controller
                  -> 业务规则、事务、对象转换
 ```
 
-- **Entity**：JPA 实体，新建模块规范位置为 `com.wety.demo.module.{模块}.entity`（当前仓库已有底座、组织架构与系统配置实体集中位于 `com.wety.demo.common.entity`，维护既有实体时按现状就近修改）。
-- **DAO / Repository**：Spring Data JPA 接口，位于 `com.wety.demo.module.{模块}.dao`（已有底座实体对应 `*EntityRepository` 位于 `com.wety.demo.common.entity`）。
+- **Entity**：JPA 实体，新建模块规范位置为 `com.wety.demo.module.{模块}.entity`（当前仓库已有底座、组织架构与系统配置实体集中位于 `demo-common` 的 `com.wety.demo.common.entity`，维护既有实体时按现状就近修改）。
+- **DAO / Repository**：Spring Data JPA 接口，位于 `com.wety.demo.module.{模块}.dao`（已有底座实体对应 `*EntityRepository` 位于 `demo-common` 的 `com.wety.demo.common.entity`）。
 - **Service**：业务逻辑，位于 `com.wety.demo.module.{模块}.service`。
 - **Controller**：接口适配层，位于 `com.wety.demo.module.{模块}.controller`。
 - **DTO**：请求和服务入参模型，位于 `com.wety.demo.module.{模块}.dto`。

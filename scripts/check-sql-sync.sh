@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 校验 Flyway 迁移脚本 (backend/src/main/resources/db/migration/) 与 deploy/sql/ 基线及升级脚本一致性
+# 校验 Flyway 迁移脚本 (backend/demo-admin/src/main/resources/db/migration/) 与 deploy/sql/ 基线及升级脚本一致性
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-MIGRATION_DIR="$REPO_ROOT/backend/src/main/resources/db/migration"
+MIGRATION_DIR="$REPO_ROOT/backend/demo-admin/src/main/resources/db/migration"
 DEPLOY_SQL_DIR="$REPO_ROOT/backend/deploy/sql"
 INIT_DB_SQL="$DEPLOY_SQL_DIR/init-db.sql"
 

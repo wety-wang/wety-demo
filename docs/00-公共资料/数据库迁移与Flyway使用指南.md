@@ -1,6 +1,6 @@
 # 数据库迁移与 Flyway 使用指南
 
-> 本文档依据当前仓库 [application.yaml](../../backend/src/main/resources/application.yaml)、[pom.xml](../../backend/pom.xml) 及 `backend/src/main/resources/db/migration/`、`backend/deploy/sql/` 目录内容编写，作为团队日常数据库变更与环境交付的长期参考规范。
+> 本文档依据当前仓库 [application.yaml](../../backend/demo-admin/src/main/resources/application.yaml)、[pom.xml](../../backend/pom.xml) 及 `backend/demo-admin/src/main/resources/db/migration/`、`backend/deploy/sql/` 目录内容编写，作为团队日常数据库变更与环境交付的长期参考规范。
 
 ---
 
@@ -19,7 +19,7 @@
 ### 2.1 Maven 依赖与核心配置
 
 - 依赖定义（[backend/pom.xml](../../backend/pom.xml)）：引入了 `org.flywaydb:flyway-core` 与 `org.flywaydb:flyway-mysql`（由 Spring Boot 3.5 BOM 托管版本）。
-- 生效配置（[backend/src/main/resources/application.yaml](../../backend/src/main/resources/application.yaml)）：
+- 生效配置（[backend/demo-admin/src/main/resources/application.yaml](../../backend/demo-admin/src/main/resources/application.yaml)）：
 
 ```yaml
 spring:
@@ -31,7 +31,7 @@ spring:
     locations: classpath:db/migration  # 迁移脚本扫描路径
 ```
 
-同时，开发环境（[application-dev.yaml](../../backend/src/main/resources/application-dev.yaml)）保持关闭 Hibernate 自动改表：
+同时，开发环境（[application-dev.yaml](../../backend/demo-admin/src/main/resources/application-dev.yaml)）保持关闭 Hibernate 自动改表：
 
 ```yaml
 spring:
@@ -42,7 +42,7 @@ spring:
 
 ### 2.2 迁移脚本清单与对应关系
 
-当前 `backend/src/main/resources/db/migration/` 目录与 `backend/deploy/sql/` 目录的对应关系如下：
+当前 `backend/demo-admin/src/main/resources/db/migration/` 目录与 `backend/deploy/sql/` 目录的对应关系如下：
 
 | Flyway 迁移脚本 | 版本号 | 用途说明 | 对应 `backend/deploy/sql/` 脚本 |
 | --- | --- | --- | --- |
@@ -77,7 +77,7 @@ spring:
    - **停留在 `V0` 的库**：同理，启动时临时指定 `--spring.flyway.baseline-version=0`，或先手工按序执行 `upgrade-v1`、`upgrade-v2`。
 
 4. **后续业务迭代新增表或修改字段（日常开发规范）**
-   - 在 `backend/src/main/resources/db/migration/` 新增递增版本脚本，命名严格遵循：
+   - 在 `backend/demo-admin/src/main/resources/db/migration/` 新增递增版本脚本，命名严格遵循：
      ```text
      V<版本号>__<简短英文或拼音描述>.sql
      ```

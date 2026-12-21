@@ -168,7 +168,7 @@ update_pom_xml() {
     awk -v artifact="$ARTIFACT_ID" -v app_name="$APP_NAME" -v desc="$DESCRIPTION" '
         BEGIN { in_project = 0 }
         /<\/parent>/ { in_project = 1; print; next }
-        /<properties>/ { in_project = 0; print; next }
+        /<modules>|<properties>/ { in_project = 0; print; next }
         {
             if (in_project == 1) {
                 if (artifact != "" && $0 ~ /^[[:space:]]*<artifactId>.*<\/artifactId>[[:space:]]*$/) {
@@ -187,6 +187,27 @@ update_pom_xml() {
     [ -n "$APP_NAME" ] && summary_parts+=("name=${APP_NAME}")
     [ -n "$DESCRIPTION" ] && summary_parts+=("description=${DESCRIPTION}")
     apply_file_content "$pom_file" "$tmp_file" "${summary_parts[*]}"
+
+    if [ -n "$ARTIFACT_ID" ]; then
+        local child_pom
+        for child_pom in "$REPO_ROOT"/backend/demo-*/pom.xml; do
+            [ -f "$child_pom" ] || continue
+            local child_tmp
+            child_tmp="$(mktemp)"
+            awk -v artifact="$ARTIFACT_ID" '
+                BEGIN { in_parent = 0 }
+                /<parent>/ { in_parent = 1; print; next }
+                /<\/parent>/ { in_parent = 0; print; next }
+                {
+                    if (in_parent == 1 && $0 ~ /^[[:space:]]*<artifactId>.*<\/artifactId>[[:space:]]*$/) {
+                        sub(/<artifactId>.*<\/artifactId>/, "<artifactId>" artifact "</artifactId>")
+                    }
+                    print
+                }
+            ' "$child_pom" > "$child_tmp"
+            apply_file_content "$child_pom" "$child_tmp" "parent.artifactId=${ARTIFACT_ID}"
+        done
+    fi
 }
 
 read_pom_version() {
@@ -198,7 +219,7 @@ read_pom_version() {
     awk '
         BEGIN { in_project = 0 }
         /<\/parent>/ { in_project = 1; next }
-        /<properties>/ { in_project = 0; next }
+        /<modules>|<properties>/ { in_project = 0; next }
         in_project == 1 && /<version>.*<\/version>/ {
             gsub(/.*<version>|<\/version>.*/, "")
             print
@@ -275,7 +296,7 @@ update_backend_dockerfile() {
 
 update_backend_configs() {
     if [ -n "$PORT" ]; then
-        local app_yaml="$REPO_ROOT/backend/src/main/resources/application.yaml"
+        local app_yaml="$REPO_ROOT/backend/demo-admin/src/main/resources/application.yaml"
         if [ -f "$app_yaml" ]; then
             local tmp_file
             tmp_file="$(mktemp)"
@@ -297,8 +318,8 @@ update_backend_configs() {
     if [ -n "$DB_NAME" ]; then
         local profile_file
         for profile_file in \
-            "$REPO_ROOT/backend/src/main/resources/application-dev.yaml" \
-            "$REPO_ROOT/backend/src/main/resources/application-test.yaml"; do
+            "$REPO_ROOT/backend/demo-admin/src/main/resources/application-dev.yaml" \
+            "$REPO_ROOT/backend/demo-admin/src/main/resources/application-test.yaml"; do
             [ -f "$profile_file" ] || continue
             local tmp_file
             tmp_file="$(mktemp)"
@@ -502,13 +523,13 @@ EOF
     local cp_file="$work_dir/classpath.txt"
 
     log_info "正在准备后端类路径以调用 SM2Utils.generateKeyPair()..."
-    if ! JAVA_HOME="$(dirname "$(dirname "$java_bin")")" mvn -q -f "$REPO_ROOT/backend/pom.xml" compile dependency:build-classpath -Dmdep.outputFile="$cp_file"; then
+    if ! JAVA_HOME="$(dirname "$(dirname "$java_bin")")" mvn -q -f "$REPO_ROOT/backend/pom.xml" -pl demo-common compile dependency:build-classpath -Dmdep.outputFile="$cp_file"; then
         rm -rf "$work_dir"
         log_warn "Maven 编译或依赖解析失败，请先手动执行 mvn -f backend/pom.xml compile 后重试 --gen-sm2。"
         return 0
     fi
 
-    local full_cp="$REPO_ROOT/backend/target/classes:$(cat "$cp_file")"
+    local full_cp="$REPO_ROOT/backend/demo-common/target/classes:$(cat "$cp_file")"
     cat > "$work_dir/GenSm2.java" <<'JAVA_EOF'
 import com.wety.demo.common.util.SM2Utils;
 

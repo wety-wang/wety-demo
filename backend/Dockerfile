@@ -1,13 +1,22 @@
-# 多阶段构建后端可执行镜像（Java 21 + Spring Boot 3.5）
+# 多阶段构建后端可执行镜像（Java 21 + Spring Boot 3.5，Maven 多模块聚合）
 FROM maven:3.9-eclipse-temurin-21 AS builder
 
 WORKDIR /build
 
-# 先复制 pom.xml 缓存依赖，减少源码改动后的重复下载
+# 先复制聚合 POM 与各子模块 POM 缓存依赖，减少源码改动后的重复下载
 COPY pom.xml ./
+COPY demo-common/pom.xml ./demo-common/
+COPY demo-framework/pom.xml ./demo-framework/
+COPY demo-system/pom.xml ./demo-system/
+COPY demo-biz/pom.xml ./demo-biz/
+COPY demo-admin/pom.xml ./demo-admin/
 RUN mvn -B -DskipTests dependency:go-offline
 
-COPY src ./src
+COPY demo-common/src ./demo-common/src
+COPY demo-framework/src ./demo-framework/src
+COPY demo-system/src ./demo-system/src
+COPY demo-biz/src ./demo-biz/src
+COPY demo-admin/src ./demo-admin/src
 RUN mvn -B -DskipTests package
 
 FROM eclipse-temurin:21-jre-alpine
@@ -24,7 +33,7 @@ RUN apk add --no-cache curl tzdata \
 
 WORKDIR /app
 
-COPY --from=builder --chown=app:app /build/target/${ARTIFACT_ID}-${APP_VERSION}.jar /app/app.jar
+COPY --from=builder --chown=app:app /build/demo-admin/target/${ARTIFACT_ID}-${APP_VERSION}.jar /app/app.jar
 
 USER app
 
