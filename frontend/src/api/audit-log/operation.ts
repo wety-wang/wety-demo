@@ -15,6 +15,7 @@ export interface OperationLogInfoVO {
   operationTime?: string
   operationType?: string
   result?: string
+  failReason?: string
   description?: string
   durationMs?: number
   loginLogId?: number

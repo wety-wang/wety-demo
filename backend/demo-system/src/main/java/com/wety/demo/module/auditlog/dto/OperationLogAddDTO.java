@@ -61,6 +61,10 @@ public class OperationLogAddDTO {
     @Schema(description = "操作结果", example = "success/fail")
     private String result;
 
+    /** 操作失败时的原因描述。 */
+    @Schema(description = "失败原因")
+    private String failReason;
+
     @Schema(description = "操作描述")
     private String description;
 
@@ -201,6 +205,14 @@ public class OperationLogAddDTO {
         this.result = result;
     }
 
+    public String getFailReason() {
+        return failReason;
+    }
+
+    public void setFailReason(String failReason) {
+        this.failReason = failReason;
+    }
+
     public String getDescription() {
         return description;
     }
@@ -251,6 +263,7 @@ public class OperationLogAddDTO {
                 ", operationTime="+operationTime+
                 ", operationType='"+operationType+'\''+
                 ", result='"+result+'\''+
+                ", failReason='"+failReason+'\''+
                 ", description='"+description+'\''+
                 ", durationMs="+durationMs+
                 ", loginLogId="+loginLogId+

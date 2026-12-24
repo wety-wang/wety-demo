@@ -60,6 +60,7 @@ public class OperationLogService implements OperationLogWriter {
     private static final int MAX_QUERY_STRING_LENGTH = 2000;
     private static final int MAX_USER_AGENT_LENGTH = 2000;
     private static final int MAX_REFERER_LENGTH = 1000;
+    private static final int MAX_FAIL_REASON_LENGTH = 1000;
 
     @Resource
     private OperationAuditLogEntityRepository operationAuditLogEntityRepository;
@@ -184,6 +185,7 @@ public class OperationLogService implements OperationLogWriter {
         dto.setOperationTime(record.getOperationTime());
         dto.setOperationType(record.getOperationType());
         dto.setResult(record.getResult());
+        dto.setFailReason(record.getFailReason());
         dto.setDescription(record.getDescription());
         dto.setDurationMs(record.getDurationMs());
         dto.setLoginLogCode(record.getLoginLogCode());
@@ -221,6 +223,7 @@ public class OperationLogService implements OperationLogWriter {
         entity.setClientIp(operationLogAddDTO.getClientIp());
         entity.setOperationTime(operationLogAddDTO.getOperationTime());
         entity.setResult(operationLogAddDTO.getResult());
+        entity.setFailReason(StringUtils.left(operationLogAddDTO.getFailReason(), MAX_FAIL_REASON_LENGTH));
         entity.setOperationType(operationLogAddDTO.getOperationType());
         entity.setDescription(operationLogAddDTO.getDescription());
         entity.setDurationMs(operationLogAddDTO.getDurationMs());

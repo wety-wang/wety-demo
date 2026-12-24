@@ -278,6 +278,7 @@ CREATE TABLE `operation_audit_log`
     `operation_time`     datetime COMMENT '操作时间',
     `operation_type`     varchar(255) COMMENT '操作类型',
     `result`             varchar(255) COMMENT '操作结果',
+    `fail_reason`        varchar(1000) DEFAULT NULL COMMENT '失败原因',
     `description`        longtext COMMENT '操作描述',
     `duration_ms`        bigint(20) COMMENT '处理耗时(ms)',
     `login_log_code`     varchar(40) COMMENT '关联的登录日志编码',

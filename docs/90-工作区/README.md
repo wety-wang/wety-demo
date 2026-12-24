@@ -10,6 +10,7 @@
 
 ## 当月活跃（2026-12）
 
+- [2026-12-24-操作日志失败原因展示](2026-12-24-操作日志失败原因展示/task_plan.md)：采集并持久化操作失败原因，在操作日志列表失败 Tag 上鼠标悬浮展示并同步支持 Excel 导出。
 - [2026-12-24-登录与会话策略系统参数化](2026-12-24-登录与会话策略系统参数化/task_plan.md)：将会话超时时间（分钟）、多端并发登录开关、登录失败最大尝试次数与锁定时长（分钟）纳入 `sys_config` 系统参数表管理，支持页面实时配置生效。
 - [2026-12-21-后端多模块单体改造](2026-12-21-后端多模块单体改造/task_plan.md)：将后端重构为 `demo-common`、`demo-framework`、`demo-system`、`demo-biz`、`demo-admin` 五模块单体架构，解除包级反向依赖并补充 `demo-biz` 业务使用示例。
 - [2026-12-21-p0-p1-capabilities-adoption](2026-12-21-p0-p1-capabilities-adoption/task_plan.md)：借鉴 Remi 优秀工程实践落地 P0/P1 能力（MapStruct 编译期转换、Excel 模板动态下拉校验、XSS 输入防线与富文本清洗、`ip2region` 离线归属地与 IP 黑白名单）。

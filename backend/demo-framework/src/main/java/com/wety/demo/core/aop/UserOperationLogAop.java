@@ -3,6 +3,7 @@ package com.wety.demo.core.aop;
 import com.wety.demo.common.constant.GlobalConst;
 import com.wety.demo.common.constant.SymbolConst;
 import com.wety.demo.common.entity.AccountEntity;
+import com.wety.demo.common.exception.CustomException;
 import com.wety.demo.common.util.UUIDGenerator;
 import com.wety.demo.core.annotation.OperationLog;
 import com.wety.demo.core.annotation.Permission;
@@ -89,10 +90,15 @@ public class UserOperationLogAop implements ApplicationContextAware {
         }
 
         boolean exception = true;
+        String failReason = null;
 
         try {
             result = proceedingJoinPoint.proceed();
             exception = false;
+        } catch (Throwable ex) {
+            // 先记录失败原因再原样抛出，确保 GlobalExceptionHandler 与事务回滚按原路径处理
+            failReason = extractFailReason(ex);
+            throw ex;
         } finally {
             try {
                 OperationLogRecord record = new OperationLogRecord();
@@ -146,6 +152,7 @@ public class UserOperationLogAop implements ApplicationContextAware {
                 record.setOperationTime(new Date(beginTime));
                 if (exception) {
                     record.setResult(GlobalConst.FAIL);
+                    record.setFailReason(failReason);
                 } else {
                     record.setResult(GlobalConst.SUCCESS);
                 }
@@ -344,6 +351,32 @@ public class UserOperationLogAop implements ApplicationContextAware {
 
     private String createBeanName(int i) {
         return BEAN + SymbolConst.UNDERLINE + i;
+    }
+
+    /**
+     * 从业务或系统异常中提取面向审计日志的可读失败原因。
+     *
+     * @param ex 执行过程中抛出的异常
+     * @return 失败原因文本
+     */
+    static String extractFailReason(Throwable ex) {
+        if (ex == null) {
+            return null;
+        }
+        // 解包 new RuntimeException(cause) 等仅透传 cause.toString() 的包装异常
+        Throwable current = ex;
+        while (current.getCause() != null
+                && current.getCause() != current
+                && Objects.equals(current.getMessage(), current.getCause().toString())) {
+            current = current.getCause();
+        }
+        if (current instanceof CustomException) {
+            return StringUtils.defaultIfBlank(StringUtils.trim(current.getMessage()), "业务处理失败");
+        }
+        if (StringUtils.isNotBlank(current.getMessage())) {
+            return current.getMessage().trim();
+        }
+        return current.getClass().getSimpleName();
     }
 
     /**

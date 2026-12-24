@@ -51,6 +51,10 @@ public class OperationLogInfoVO {
     @Schema(description = "操作结果", example = "success/fail")
     private String result;
 
+    /** 操作失败时的原因描述。 */
+    @Schema(description = "失败原因")
+    private String failReason;
+
     @Schema(description = "操作描述")
     private String description;
 
@@ -72,6 +76,7 @@ public class OperationLogInfoVO {
         this.operationTime = entity.getOperationTime();
         this.operationType = entity.getOperationType();
         this.result = entity.getResult();
+        this.failReason = entity.getFailReason();
         this.description = entity.getDescription();
         this.durationMs = entity.getDurationMs();
         this.loginLogCode = entity.getLoginLogCode();
@@ -173,6 +178,14 @@ public class OperationLogInfoVO {
         this.result = result;
     }
 
+    public String getFailReason() {
+        return failReason;
+    }
+
+    public void setFailReason(String failReason) {
+        this.failReason = failReason;
+    }
+
     public String getDescription() {
         return description;
     }
@@ -210,6 +223,7 @@ public class OperationLogInfoVO {
                 ", operationTime="+operationTime+
                 ", operationType='"+operationType+'\''+
                 ", result='"+result+'\''+
+                ", failReason='"+failReason+'\''+
                 ", description='"+description+'\''+
                 ", durationMs="+durationMs+
                 ", loginLogCode='"+loginLogCode+'\''+

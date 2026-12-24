@@ -87,6 +87,11 @@ public class OperationAuditLogEntity {
     @Column(name = "result")
     private String result;
 
+    /** 操作失败时的原因描述。 */
+    @Schema(description = "失败原因")
+    @Column(name = "fail_reason", length = 1000)
+    private String failReason;
+
     @Schema(description = "操作描述")
     @Column(name = "description", columnDefinition = "LONGTEXT")
     private String description;
@@ -243,6 +248,14 @@ public class OperationAuditLogEntity {
         this.result = result;
     }
 
+    public String getFailReason() {
+        return failReason;
+    }
+
+    public void setFailReason(String failReason) {
+        this.failReason = failReason;
+    }
+
     public String getDescription() {
         return description;
     }
@@ -287,6 +300,7 @@ public class OperationAuditLogEntity {
                 ", operationTime="+operationTime+
                 ", operationType='"+operationType+'\''+
                 ", result='"+result+'\''+
+                ", failReason='"+failReason+'\''+
                 ", description='"+description+'\''+
                 ", durationMs="+durationMs+
                 ", loginLogCode='"+loginLogCode+'\''+

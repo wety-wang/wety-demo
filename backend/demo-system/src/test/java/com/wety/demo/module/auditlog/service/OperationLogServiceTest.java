@@ -1,10 +1,13 @@
 package com.wety.demo.module.auditlog.service;
 
+import com.wety.demo.common.constant.GlobalConst;
 import com.wety.demo.common.entity.LoginAuditLogEntityRepository;
 import com.wety.demo.common.entity.OperationAuditLogEntity;
 import com.wety.demo.common.entity.OperationAuditLogEntityRepository;
 import com.wety.demo.core.aop.OperationLogRecord;
 import com.wety.demo.module.auditlog.dto.OperationLogAddDTO;
+import com.wety.demo.module.auditlog.vo.OperationLogExportExcelVO;
+import com.wety.demo.module.auditlog.vo.OperationLogInfoVO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -39,6 +42,7 @@ class OperationLogServiceTest {
         dto.setQueryString("q".repeat(2500));
         dto.setUserAgent("u".repeat(2500));
         dto.setReferer("r".repeat(1500));
+        dto.setFailReason("f".repeat(1200));
         dto.setAccountCode("-");
         dto.setOperationTime(new Date());
 
@@ -52,6 +56,7 @@ class OperationLogServiceTest {
         assertEquals(2000, saved.getQueryString().length());
         assertEquals(2000, saved.getUserAgent().length());
         assertEquals(1000, saved.getReferer().length());
+        assertEquals(1000, saved.getFailReason().length());
     }
 
     @Test
@@ -61,6 +66,8 @@ class OperationLogServiceTest {
         record.setQueryString("q".repeat(2500));
         record.setUserAgent("u".repeat(2500));
         record.setReferer("r".repeat(1500));
+        record.setResult(GlobalConst.FAIL);
+        record.setFailReason("f".repeat(1200));
         record.setAccountCode("-");
         record.setOperationTime(new Date());
 
@@ -74,5 +81,12 @@ class OperationLogServiceTest {
         assertEquals(2000, saved.getQueryString().length());
         assertEquals(2000, saved.getUserAgent().length());
         assertEquals(1000, saved.getReferer().length());
+        assertEquals(1000, saved.getFailReason().length());
+        assertEquals(GlobalConst.FAIL, saved.getResult());
+
+        OperationLogInfoVO infoVO = new OperationLogInfoVO(saved);
+        assertEquals(saved.getFailReason(), infoVO.getFailReason());
+        OperationLogExportExcelVO excelVO = OperationLogExportExcelVO.from(infoVO);
+        assertEquals(saved.getFailReason(), excelVO.getFailReason());
     }
 }

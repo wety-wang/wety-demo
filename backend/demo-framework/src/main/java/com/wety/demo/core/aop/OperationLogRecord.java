@@ -25,6 +25,7 @@ public class OperationLogRecord {
     private Date operationTime;
     private String operationType;
     private String result;
+    private String failReason;
     private String description;
     private Long durationMs;
     private String loginLogCode;
@@ -155,6 +156,14 @@ public class OperationLogRecord {
 
     public void setResult(String result) {
         this.result = result;
+    }
+
+    public String getFailReason() {
+        return failReason;
+    }
+
+    public void setFailReason(String failReason) {
+        this.failReason = failReason;
     }
 
     public String getDescription() {

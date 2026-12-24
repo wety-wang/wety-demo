@@ -3,7 +3,7 @@ import type { TableColumnType } from 'ant-design-vue'
 import type { OperationLogInfoVO, PermissionHolder } from '~@/api/audit-log/operation'
 import type { CodeNameDTO } from '~@/api/constant'
 import type { FormItemSchema } from '~@/components/query-form-card/schema'
-import { Tag } from 'ant-design-vue'
+import { Tag, Tooltip } from 'ant-design-vue'
 import dayjs from 'dayjs'
 import { h } from 'vue'
 import { exportOperationLogs, listAllUser, listOperationLogPageable, queryModuleTree } from '~@/api/audit-log/operation'
@@ -61,9 +61,24 @@ const columns: TableColumnType<OperationLogInfoVO>[] = [
     width: 90,
     align: 'center',
     key: 'result',
-    customRender: ({ text }) => {
+    customRender: ({ text, record }) => {
       const meta = OperationResultMap[text] ?? { label: String(text ?? ''), color: 'default' }
-      return h(Tag, { color: meta.color }, { default: () => meta.label })
+      const tag = h(
+        Tag,
+        {
+          color: meta.color,
+          style: text === 'fail' && record.failReason ? { cursor: 'pointer' } : undefined,
+        },
+        { default: () => meta.label },
+      )
+      if (text === 'fail' && record.failReason) {
+        return h(
+          Tooltip,
+          { title: `失败原因：${record.failReason}`, overlayStyle: { maxWidth: '360px' } },
+          { default: () => tag },
+        )
+      }
+      return tag
     },
   },
   { title: '描述', dataIndex: 'description', width: 260, ellipsis: { showTitle: true }, key: 'description' },

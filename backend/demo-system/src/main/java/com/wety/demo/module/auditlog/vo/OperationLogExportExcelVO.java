@@ -42,6 +42,10 @@ public class OperationLogExportExcelVO {
     @ColumnWidth(10)
     private String result;
 
+    @ExcelProperty("失败原因")
+    @ColumnWidth(32)
+    private String failReason;
+
     @ExcelProperty("耗时(ms)")
     @ColumnWidth(12)
     private Long durationMs;
@@ -64,6 +68,7 @@ public class OperationLogExportExcelVO {
         row.setDeptName(vo.getDeptName());
         row.setClientIp(vo.getClientIp());
         row.setResult(vo.getResult());
+        row.setFailReason(vo.getFailReason());
         row.setDurationMs(vo.getDurationMs());
         row.setDescription(vo.getDescription());
         if (vo.getOperationTime() != null) {
@@ -134,6 +139,14 @@ public class OperationLogExportExcelVO {
 
     public void setResult(String result) {
         this.result = result;
+    }
+
+    public String getFailReason() {
+        return failReason;
+    }
+
+    public void setFailReason(String failReason) {
+        this.failReason = failReason;
     }
 
     public Long getDurationMs() {
