@@ -1,5 +1,6 @@
 package com.wety.demo.module.system.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wety.demo.common.constant.GlobalConst;
 import com.wety.demo.common.entity.AccountEntity;
 import com.wety.demo.common.entity.SysConfigEntity;
@@ -58,6 +59,39 @@ public class SysConfigService {
 
     /** 登录 IP 黑名单参数键名（英文逗号分隔的 IP/CIDR，优先级高于白名单）。 */
     public static final String KEY_SECURITY_IP_BLACKLIST = "security.ip.blacklist";
+
+    /** 登录会话超时时间（分钟）参数键名。 */
+    public static final String KEY_SESSION_TIMEOUT_MINUTES = "sys.session.timeoutMinutes";
+
+    /** 是否允许同一账号多端并发登录参数键名。 */
+    public static final String KEY_SESSION_ALLOW_CONCURRENT = "sys.session.allowConcurrent";
+
+    /** 连续登录失败最大尝试次数参数键名。 */
+    public static final String KEY_LOGIN_FAIL_MAX_ATTEMPTS = "sys.login.failMaxAttempts";
+
+    /** 连续登录失败锁定时长（分钟）参数键名。 */
+    public static final String KEY_LOGIN_FAIL_LOCK_MINUTES = "sys.login.failLockMinutes";
+
+    /** 会话超时最小分钟数。 */
+    public static final int MIN_SESSION_TIMEOUT_MINUTES = 1;
+
+    /** 会话超时最大分钟数（7 天）。 */
+    public static final int MAX_SESSION_TIMEOUT_MINUTES = 10_080;
+
+    /** 登录失败最大尝试次数下限。 */
+    public static final int MIN_LOGIN_FAIL_ATTEMPTS = 1;
+
+    /** 登录失败最大尝试次数上限。 */
+    public static final int MAX_LOGIN_FAIL_ATTEMPTS = 100;
+
+    /** 登录失败锁定时长最小分钟数。 */
+    public static final int MIN_LOGIN_FAIL_LOCK_MINUTES = 1;
+
+    /** 登录失败锁定时长最大分钟数（24 小时）。 */
+    public static final int MAX_LOGIN_FAIL_LOCK_MINUTES = 1_440;
+
+    /** 共享 JSON 校验器（仅用于校验 JSON 类型参数合法性）。 */
+    private static final ObjectMapper JSON_VALIDATOR = new ObjectMapper();
 
     /** 非内置参数标识。 */
     private static final Integer BUILT_IN_NO = GlobalConst.NOT;
@@ -128,6 +162,7 @@ public class SysConfigService {
         if (typeEnum == null) {
             throw new CustomException("不支持的参数类型，仅支持 STRING/NUMBER/BOOLEAN/JSON");
         }
+        String normalizedValue = validateAndNormalizeConfigValue(configKey, configValue, typeEnum);
         Integer builtIn = normalizeBuiltIn(addDTO.getBuiltIn(), BUILT_IN_NO);
         String currentUserCode = getCurrentAccountCode();
         LocalDateTime now = LocalDateTime.now();
@@ -136,7 +171,7 @@ public class SysConfigService {
         entity.setCode(UUIDGenerator.generatorUUID());
         entity.setConfigKey(configKey);
         entity.setConfigName(configName);
-        entity.setConfigValue(configValue);
+        entity.setConfigValue(normalizedValue);
         entity.setConfigType(typeEnum.getCode());
         entity.setBuiltIn(builtIn);
         entity.setRemark(StringUtils.trimToNull(addDTO.getRemark()));
@@ -183,13 +218,19 @@ public class SysConfigService {
             throw new CustomException("参数键名已存在");
         }
 
+        SysConfigTypeEnum effectiveType = SysConfigTypeEnum.resolve(entity.getConfigType());
         if (StringUtils.isNotBlank(updateDTO.getConfigType())) {
             SysConfigTypeEnum typeEnum = SysConfigTypeEnum.resolve(updateDTO.getConfigType());
             if (typeEnum == null) {
                 throw new CustomException("不支持的参数类型，仅支持 STRING/NUMBER/BOOLEAN/JSON");
             }
+            effectiveType = typeEnum;
             entity.setConfigType(typeEnum.getCode());
         }
+        if (effectiveType == null) {
+            effectiveType = SysConfigTypeEnum.STRING;
+        }
+        String normalizedValue = validateAndNormalizeConfigValue(configKey, configValue, effectiveType);
 
         if (updateDTO.getBuiltIn() != null) {
             Integer targetBuiltIn = normalizeBuiltIn(updateDTO.getBuiltIn(), entity.getBuiltIn());
@@ -202,7 +243,7 @@ public class SysConfigService {
 
         entity.setConfigKey(configKey);
         entity.setConfigName(configName);
-        entity.setConfigValue(configValue);
+        entity.setConfigValue(normalizedValue);
         entity.setRemark(StringUtils.trimToNull(updateDTO.getRemark()));
         entity.setUpdateUser(getCurrentAccountCode());
         entity.setUpdateTime(LocalDateTime.now());
@@ -339,6 +380,89 @@ public class SysConfigService {
         } catch (NumberFormatException ex) {
             log.warn("系统参数整数格式非法，将使用默认值，configKey: {}, configValue: {}", configKey, raw);
             return safeDefault;
+        }
+    }
+
+    /**
+     * 读取登录会话超时时间（毫秒），优先取系统参数 {@code sys.session.timeoutMinutes}，
+     * 未配置或异常时按 {@code defaultTimeoutMillis} 兜底。
+     *
+     * @param defaultTimeoutMillis 兜底默认超时毫秒数
+     * @return 合法区间内的会话超时毫秒数（最少 1 分钟）
+     */
+    public long getSessionTimeoutMillis(long defaultTimeoutMillis) {
+        int defaultMinutes = (int) Math.max(
+                MIN_SESSION_TIMEOUT_MINUTES,
+                Math.min(MAX_SESSION_TIMEOUT_MINUTES, Math.max(defaultTimeoutMillis, 60_000L) / 60_000L)
+        );
+        int minutes = getIntValue(
+                KEY_SESSION_TIMEOUT_MINUTES,
+                defaultMinutes,
+                MIN_SESSION_TIMEOUT_MINUTES,
+                MAX_SESSION_TIMEOUT_MINUTES
+        );
+        return minutes * 60_000L;
+    }
+
+    /**
+     * 校验参数键值格式与关键内置参数值域，并返回规范化后的存储值。
+     */
+    private String validateAndNormalizeConfigValue(String configKey, String configValue, SysConfigTypeEnum typeEnum) {
+        String trimmed = configValue.trim();
+        if (typeEnum == SysConfigTypeEnum.NUMBER) {
+            try {
+                double parsed = Double.parseDouble(trimmed);
+                if (!Double.isFinite(parsed)) {
+                    throw new CustomException("数字类型参数请输入合法数值");
+                }
+            } catch (NumberFormatException ex) {
+                throw new CustomException("数字类型参数请输入合法数值");
+            }
+            validateBuiltinIntRange(configKey, trimmed);
+            return trimmed;
+        }
+        if (typeEnum == SysConfigTypeEnum.BOOLEAN) {
+            String lower = trimmed.toLowerCase(Locale.ROOT);
+            if (!"true".equals(lower) && !"false".equals(lower)) {
+                throw new CustomException("布尔类型参数仅支持 true 或 false");
+            }
+            return lower;
+        }
+        if (typeEnum == SysConfigTypeEnum.JSON) {
+            if (StringUtils.isBlank(trimmed)) {
+                throw new CustomException("JSON 类型参数请输入合法的 JSON 格式");
+            }
+            try {
+                JSON_VALIDATOR.readTree(trimmed);
+            } catch (Exception ex) {
+                throw new CustomException("JSON 类型参数请输入合法的 JSON 格式");
+            }
+            return trimmed;
+        }
+        return configValue;
+    }
+
+    private void validateBuiltinIntRange(String configKey, String rawNumber) {
+        if (KEY_SESSION_TIMEOUT_MINUTES.equals(configKey)) {
+            assertIntRange(rawNumber, MIN_SESSION_TIMEOUT_MINUTES, MAX_SESSION_TIMEOUT_MINUTES, "会话超时时间（分钟）");
+        } else if (KEY_LOGIN_FAIL_MAX_ATTEMPTS.equals(configKey)) {
+            assertIntRange(rawNumber, MIN_LOGIN_FAIL_ATTEMPTS, MAX_LOGIN_FAIL_ATTEMPTS, "登录失败最大尝试次数");
+        } else if (KEY_LOGIN_FAIL_LOCK_MINUTES.equals(configKey)) {
+            assertIntRange(rawNumber, MIN_LOGIN_FAIL_LOCK_MINUTES, MAX_LOGIN_FAIL_LOCK_MINUTES, "登录失败锁定时长（分钟）");
+        } else if (KEY_PASSWORD_MIN_LENGTH.equals(configKey)) {
+            assertIntRange(rawNumber, 6, 32, "密码最小长度");
+        }
+    }
+
+    private void assertIntRange(String rawNumber, int min, int max, String label) {
+        int value;
+        try {
+            value = Integer.parseInt(rawNumber);
+        } catch (NumberFormatException ex) {
+            throw new CustomException(label + "必须为整数");
+        }
+        if (value < min || value > max) {
+            throw new CustomException(label + "必须在 " + min + " 到 " + max + " 之间");
         }
     }
 

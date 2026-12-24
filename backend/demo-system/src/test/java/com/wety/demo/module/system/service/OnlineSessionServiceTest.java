@@ -8,11 +8,11 @@ import com.wety.demo.core.config.CacheConfiguration;
 import com.wety.demo.module.system.dto.OnlineSessionPageQueryDTO;
 import com.wety.demo.module.system.vo.OnlineSessionVO;
 import com.wety.demo.module.user.support.AuthenticationCheckerImpl;
-import jakarta.annotation.Resource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -53,6 +53,9 @@ class OnlineSessionServiceTest {
     @Mock
     private AccountEntityRepository accountEntityRepository;
 
+    @Mock
+    private SysConfigService sysConfigService;
+
     @Spy
     private CacheManager cacheManager = new ConcurrentMapCacheManager(CacheConfiguration.CACHE_AUTH_SESSION);
 
@@ -62,6 +65,8 @@ class OnlineSessionServiceTest {
     @BeforeEach
     void setUp() {
         cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).clear();
+        org.mockito.Mockito.lenient().when(sysConfigService.getSessionTimeoutMillis(1_800_000L))
+                .thenReturn(1_800_000L);
     }
 
     @AfterEach
@@ -137,5 +142,22 @@ class OnlineSessionServiceTest {
         onlineSessionService.invalidateByAccountCode("acc-3");
         assertNull(cache.get("tok-a"));
         verify(accountSessionEntityRepository).deleteByAccountCode("acc-3");
+    }
+
+    @Test
+    void listPageable_andCleanExpiredSessions_shouldUseDynamicSessionTimeout() {
+        when(sysConfigService.getSessionTimeoutMillis(1_800_000L)).thenReturn(120 * 60_000L);
+        when(accountSessionEntityRepository.findAll(any(OnlineSessionPageQueryDTO.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(Collections.emptyList()));
+
+        long before = System.currentTimeMillis();
+        OnlineSessionPageQueryDTO query = new OnlineSessionPageQueryDTO();
+        onlineSessionService.listPageable(query);
+        assertTrue(query.getActiveSince().getTime() <= before - 119 * 60_000L);
+
+        onlineSessionService.cleanExpiredSessions();
+        ArgumentCaptor<Date> fallbackCaptor = ArgumentCaptor.forClass(Date.class);
+        verify(accountSessionEntityRepository).deleteExpiredSessions(any(Date.class), fallbackCaptor.capture());
+        assertTrue(fallbackCaptor.getValue().getTime() <= before - 119 * 60_000L);
     }
 }

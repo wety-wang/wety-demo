@@ -404,7 +404,11 @@ VALUES ('cfg-sys-site-name', 'sys.site.name', '系统名称', 'Wety Admin', 'STR
        ('cfg-sys-login-captcha', 'sys.login.captcha.enabled', '登录验证码开关', 'true', 'BOOLEAN', 1, '是否开启登录图形验证码校验', 0),
        ('cfg-sys-pwd-min-len', 'sys.password.minLength', '密码最小长度', '6', 'NUMBER', 1, '用户密码最小长度限制', 0),
        ('cfg-sys-ip-whitelist', 'security.ip.whitelist', '登录IP白名单', '', 'STRING', 1, '允许登录的客户端IP或CIDR网段（英文逗号分隔，留空表示不启用白名单限制）', 0),
-       ('cfg-sys-ip-blacklist', 'security.ip.blacklist', '登录IP黑名单', '', 'STRING', 1, '禁止登录的客户端IP或CIDR网段（英文逗号分隔，优先级高于白名单）', 0);
+       ('cfg-sys-ip-blacklist', 'security.ip.blacklist', '登录IP黑名单', '', 'STRING', 1, '禁止登录的客户端IP或CIDR网段（英文逗号分隔，优先级高于白名单）', 0),
+       ('cfg-sys-session-timeout', 'sys.session.timeoutMinutes', '会话超时时间（分钟）', '30', 'NUMBER', 1, '登录会话无操作超时时间（单位：分钟，范围：1~10080）', 0),
+       ('cfg-sys-session-concurrent', 'sys.session.allowConcurrent', '允许多端并发登录', 'false', 'BOOLEAN', 1, '是否允许同一账号多端并发登录：true-允许并发，false-单端互踢', 0),
+       ('cfg-sys-login-fail-max', 'sys.login.failMaxAttempts', '登录失败最大尝试次数', '5', 'NUMBER', 1, '连续登录失败达到该次数后触发账号锁定（范围：1~100）', 0),
+       ('cfg-sys-login-fail-lock', 'sys.login.failLockMinutes', '登录失败锁定时长（分钟）', '15', 'NUMBER', 1, '连续登录失败达到阈值后的锁定时长（单位：分钟，范围：1~1440）', 0);
 
 -- --------------------------------------站内通知与平台公告表--------------------------------------
 DROP TABLE IF EXISTS `sys_notice`;

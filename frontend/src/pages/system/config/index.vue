@@ -170,6 +170,16 @@ function buildRowActions(record: SysConfigVO | Record<string, any>): TableAction
           <CopyableText :text="record.configKey" />
         </template>
 
+        <template v-else-if="column.key === 'configValue'">
+          <a-tag
+            v-if="record.configType === 'BOOLEAN'"
+            :color="String(record.configValue).trim().toLowerCase() === 'true' ? 'green' : 'default'"
+          >
+            {{ String(record.configValue).trim().toLowerCase() === 'true' ? '是 (true)' : '否 (false)' }}
+          </a-tag>
+          <span v-else>{{ record.configValue }}</span>
+        </template>
+
         <template v-else-if="column.key === 'configType'">
           <a-tag color="blue">
             {{ record.configType || 'STRING' }}

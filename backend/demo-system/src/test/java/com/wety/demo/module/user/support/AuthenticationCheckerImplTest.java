@@ -7,6 +7,7 @@ import com.wety.demo.common.entity.AccountSessionEntity;
 import com.wety.demo.common.entity.AccountSessionEntityRepository;
 import com.wety.demo.core.config.CacheConfiguration;
 import com.wety.demo.module.auditlog.service.LoginLogService;
+import com.wety.demo.module.system.service.SysConfigService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -45,6 +46,9 @@ class AuthenticationCheckerImplTest {
     @Mock
     private LoginLogService loginLogService;
 
+    @Mock
+    private SysConfigService sysConfigService;
+
     @Spy
     private CacheManager cacheManager = new ConcurrentMapCacheManager(CacheConfiguration.CACHE_AUTH_SESSION);
 
@@ -54,6 +58,8 @@ class AuthenticationCheckerImplTest {
     @BeforeEach
     void setUp() {
         cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).clear();
+        org.mockito.Mockito.lenient().when(sysConfigService.getSessionTimeoutMillis(1_800_000L))
+                .thenReturn(1_800_000L);
     }
 
     @Test
@@ -128,5 +134,46 @@ class AuthenticationCheckerImplTest {
         MockHttpServletRequest expiredReq = new MockHttpServletRequest("GET", "/bac/common/queryAccount");
         expiredReq.addHeader("Authorization", "Bearer tok-exp");
         assertNull(authenticationChecker.checkAuthentication(expiredReq));
+    }
+
+    @Test
+    void checkAuthentication_shouldApplyDynamicSessionTimeoutForEvictionAndRenewal() {
+        // 1. 缓存会话 15 分钟前活跃，动态将超时时间调小至 10 分钟时立即失效
+        AccountEntity activeAcc = new AccountEntity();
+        activeAcc.setCode("acc-dyn");
+        activeAcc.setLoginName("dyn");
+        activeAcc.setDeleted(GlobalConst.NOT);
+        activeAcc.setDisabled(GlobalConst.NOT);
+        cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).put(
+                "tok-shrink",
+                new AuthenticationCheckerImpl.CachedAuthSession(
+                        activeAcc, "tok-shrink", System.currentTimeMillis() - 15 * 60_000L)
+        );
+        when(sysConfigService.getSessionTimeoutMillis(1_800_000L)).thenReturn(10 * 60_000L);
+
+        MockHttpServletRequest shrinkReq = new MockHttpServletRequest("GET", "/bac/common/queryAccount");
+        shrinkReq.addHeader("Authorization", "Bearer tok-shrink");
+        assertNull(authenticationChecker.checkAuthentication(shrinkReq));
+        assertNull(cacheManager.getCache(CacheConfiguration.CACHE_AUTH_SESSION).get("tok-shrink"));
+
+        // 2. 数据库会话 40 分钟前活跃，动态将超时时间调大至 60 分钟时仍有效并按 60 分钟续期
+        AccountSessionEntity extendedSession = new AccountSessionEntity();
+        extendedSession.setAccountCode("acc-dyn");
+        extendedSession.setToken("tok-extend");
+        extendedSession.setUpdateTime(new Date(System.currentTimeMillis() - 40 * 60_000L));
+
+        when(sysConfigService.getSessionTimeoutMillis(1_800_000L)).thenReturn(60 * 60_000L);
+        when(accountSessionRepository.findFirstByTokenOrderByIdDesc("tok-extend"))
+                .thenReturn(Optional.of(extendedSession));
+        when(accountEntityRepository.findByCodeAndDeleted("acc-dyn", GlobalConst.NOT))
+                .thenReturn(Optional.of(activeAcc));
+
+        MockHttpServletRequest extendReq = new MockHttpServletRequest("GET", "/bac/common/queryAccount");
+        extendReq.addHeader("Authorization", "Bearer tok-extend");
+        AccountEntity authed = authenticationChecker.checkAuthentication(extendReq);
+        assertNotNull(authed);
+        verify(accountSessionRepository, times(1)).save(extendedSession);
+        long renewWindow = extendedSession.getExpireTime().getTime() - extendedSession.getUpdateTime().getTime();
+        assertEquals(60 * 60_000L, renewWindow);
     }
 }

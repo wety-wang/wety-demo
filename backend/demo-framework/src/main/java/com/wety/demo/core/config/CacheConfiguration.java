@@ -54,6 +54,9 @@ public class CacheConfiguration {
     /** 单端互踢下线会话提示缓存名称（TTL 5 分钟）。 */
     public static final String CACHE_KICKED_SESSION = "kickedSession";
 
+    /** 登录失败计数缓存容器兜底最小 TTL（分钟），实际解锁窗口由系统参数动态控制。 */
+    private static final long MIN_LOGIN_FAIL_CACHE_TTL_MINUTES = 1_440L;
+
     /**
      * 基于 Caffeine 的多 TTL 缓存管理器（默认单机模式启用）。
      *
@@ -70,7 +73,7 @@ public class CacheConfiguration {
         cacheManager.setCaches(Arrays.asList(
                 buildCache(CACHE_CAPTCHA, Duration.ofMinutes(5), 10_000),
                 buildCache(CACHE_AUTH_SESSION, Duration.ofMillis(Math.max(sessionTimeoutMillis, 60_000L)), 10_000),
-                buildCache(CACHE_LOGIN_FAIL_COUNT, Duration.ofMinutes(Math.max(lockMinutes, 1L)), 10_000),
+                buildCache(CACHE_LOGIN_FAIL_COUNT, Duration.ofMinutes(Math.max(lockMinutes, MIN_LOGIN_FAIL_CACHE_TTL_MINUTES)), 10_000),
                 buildCache(CACHE_DEPT_TREE, Duration.ofMinutes(10), 1_000),
                 buildCache(CACHE_SYS_DICT, Duration.ofMinutes(30), 2_000),
                 buildCache(CACHE_SYS_CONFIG, Duration.ofMinutes(30), 2_000),

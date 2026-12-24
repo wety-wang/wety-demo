@@ -61,6 +61,9 @@ public class OnlineSessionService {
     @Autowired(required = false)
     private NoticeSseBroker noticeSseBroker;
 
+    @Autowired(required = false)
+    private SysConfigService sysConfigService;
+
     /**
      * 分页查询当前有效在线会话。
      *
@@ -73,7 +76,7 @@ public class OnlineSessionService {
         safeQuery.setUserName(StringUtils.trimToNull(safeQuery.getUserName()));
         safeQuery.setLoginIp(StringUtils.trimToNull(safeQuery.getLoginIp()));
 
-        long timeout = Math.max(sessionTimeoutMillis, 60_000L);
+        long timeout = getSessionTimeoutMillis();
         safeQuery.setActiveSince(new Date(System.currentTimeMillis() - timeout));
         if (safeQuery.getPageNumber() == null) {
             safeQuery.setPageNumber(1);
@@ -185,9 +188,17 @@ public class OnlineSessionService {
     @Transactional(rollbackFor = Exception.class)
     public int cleanExpiredSessions() {
         Date now = new Date();
-        long timeout = Math.max(sessionTimeoutMillis, 60_000L);
+        long timeout = getSessionTimeoutMillis();
         Date fallbackCutoff = new Date(now.getTime() - timeout);
         return accountSessionEntityRepository.deleteExpiredSessions(now, fallbackCutoff);
+    }
+
+    private long getSessionTimeoutMillis() {
+        long fallback = Math.max(sessionTimeoutMillis, 60_000L);
+        if (sysConfigService == null) {
+            return fallback;
+        }
+        return sysConfigService.getSessionTimeoutMillis(fallback);
     }
 
     /**

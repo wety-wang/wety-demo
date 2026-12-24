@@ -24,6 +24,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -109,6 +110,16 @@ class LoginServiceTest {
                 .thenReturn(true);
         lenient().when(sysConfigService.getIntValue(SysConfigService.KEY_PASSWORD_MIN_LENGTH, 6, 6, 32))
                 .thenReturn(6);
+        lenient().when(sysConfigService.getBooleanValue(SysConfigService.KEY_SESSION_ALLOW_CONCURRENT, false))
+                .thenReturn(false);
+        lenient().when(sysConfigService.getIntValue(
+                SysConfigService.KEY_LOGIN_FAIL_MAX_ATTEMPTS, 5, 1, 100))
+                .thenReturn(5);
+        lenient().when(sysConfigService.getIntValue(
+                SysConfigService.KEY_LOGIN_FAIL_LOCK_MINUTES, 15, 1, 1440))
+                .thenReturn(15);
+        lenient().when(sysConfigService.getSessionTimeoutMillis(1_800_000L))
+                .thenReturn(1_800_000L);
     }
 
     @AfterEach
@@ -407,7 +418,8 @@ class LoginServiceTest {
 
     @Test
     void login_concurrentSessionMode_shouldPreservePreviousAndLogoutCurrentOnly() {
-        ReflectionTestUtils.setField(loginService, "allowConcurrentSession", true);
+        when(sysConfigService.getBooleanValue(SysConfigService.KEY_SESSION_ALLOW_CONCURRENT, false))
+                .thenReturn(true);
         when(sysConfigService.getBooleanValue(SysConfigService.KEY_LOGIN_CAPTCHA_ENABLED, true))
                 .thenReturn(false);
 
@@ -478,5 +490,62 @@ class LoginServiceTest {
         assertEquals(403, whiteEx.getCode());
         assertEquals("当前 IP 不在登录白名单内，禁止登录", whiteEx.getMessage());
         verify(loginLogService).addAuditLog(eq("admin"), eq(null), eq("客户端IP不在登录白名单内，禁止登录"), eq(GlobalConst.FAIL));
+    }
+
+    @Test
+    void login_shouldUseDynamicFailPolicyAndSessionTimeout() {
+        when(sysConfigService.getBooleanValue(SysConfigService.KEY_LOGIN_CAPTCHA_ENABLED, true))
+                .thenReturn(false);
+        when(sysConfigService.getIntValue(SysConfigService.KEY_LOGIN_FAIL_MAX_ATTEMPTS, 5, 1, 100))
+                .thenReturn(2);
+        when(sysConfigService.getIntValue(SysConfigService.KEY_LOGIN_FAIL_LOCK_MINUTES, 15, 1, 1440))
+                .thenReturn(5);
+        when(sysConfigService.getSessionTimeoutMillis(1_800_000L))
+                .thenReturn(60 * 60_000L);
+
+        AccountEntity account = new AccountEntity();
+        account.setCode("acc-dyn");
+        account.setLoginName("dynamic");
+        account.setUserName("Dynamic");
+        account.setPassword(passwordEncoder.encode("RightPass1"));
+        account.setDisabled(GlobalConst.NOT);
+        account.setDeleted(GlobalConst.NOT);
+        account.setSuperAdmin(GlobalConst.NOT);
+
+        when(accountEntityRepository.findByLoginNameAndDeleted("dynamic", GlobalConst.NOT))
+                .thenReturn(Optional.of(account));
+
+        LoginDTO wrongDto = new LoginDTO();
+        wrongDto.setLoginName("dynamic");
+        wrongDto.setPassword(SM2Utils.encrypt("WrongPass"));
+        assertThrows(CustomException.class, () -> loginService.login(wrongDto));
+        assertThrows(CustomException.class, () -> loginService.login(wrongDto));
+
+        // 达到动态阈值 2 次后应锁定并提示 5 分钟
+        LoginDTO rightDto = new LoginDTO();
+        rightDto.setLoginName("dynamic");
+        rightDto.setPassword(SM2Utils.encrypt("RightPass1"));
+        CustomException lockedEx = assertThrows(CustomException.class, () -> loginService.login(rightDto));
+        assertTrue(lockedEx.getMessage().contains("5 分钟"));
+
+        // 模拟上次失败距今已 6 分钟：当锁定时长仍为 60 分钟时继续锁定；调小为 5 分钟时自动解锁
+        Cache failCache = cacheManager.getCache(CacheConfiguration.CACHE_LOGIN_FAIL_COUNT);
+        failCache.put("dynamic", new LoginService.LoginFailRecord(2, System.currentTimeMillis() - 6 * 60_000L));
+        when(sysConfigService.getIntValue(SysConfigService.KEY_LOGIN_FAIL_LOCK_MINUTES, 15, 1, 1440))
+                .thenReturn(60);
+        CustomException extendedLockEx = assertThrows(CustomException.class, () -> loginService.login(rightDto));
+        assertTrue(extendedLockEx.getMessage().contains("60 分钟"));
+
+        when(sysConfigService.getIntValue(SysConfigService.KEY_LOGIN_FAIL_LOCK_MINUTES, 15, 1, 1440))
+                .thenReturn(5);
+        when(accountSessionEntityRepository.findAllByAccountCode("acc-dyn"))
+                .thenReturn(Collections.emptyList());
+
+        AccountVo vo = loginService.login(rightDto);
+        assertNotNull(vo);
+        ArgumentCaptor<AccountSessionEntity> sessionCaptor = ArgumentCaptor.forClass(AccountSessionEntity.class);
+        verify(accountSessionEntityRepository).save(sessionCaptor.capture());
+        AccountSessionEntity savedSession = sessionCaptor.getValue();
+        assertEquals(3_600_000L, savedSession.getExpireTime().getTime() - savedSession.getLoginTime().getTime());
     }
 }

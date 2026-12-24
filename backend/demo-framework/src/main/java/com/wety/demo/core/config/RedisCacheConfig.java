@@ -31,6 +31,9 @@ import java.util.Map;
 @ConditionalOnProperty(name = "application.cache.type", havingValue = "redis")
 public class RedisCacheConfig {
 
+    /** 登录失败计数缓存容器兜底最小 TTL（分钟），实际解锁窗口由系统参数动态控制。 */
+    private static final long MIN_LOGIN_FAIL_CACHE_TTL_MINUTES = 1_440L;
+
     /**
      * 构建支持多缓存空间独立 TTL 与 JSON 序列化的 {@link RedisCacheManager}。
      *
@@ -53,7 +56,7 @@ public class RedisCacheConfig {
         cacheConfigs.put(CacheConfiguration.CACHE_AUTH_SESSION,
                 buildBaseConfig(keyPrefix, Duration.ofMillis(Math.max(sessionTimeoutMillis, 60_000L))));
         cacheConfigs.put(CacheConfiguration.CACHE_LOGIN_FAIL_COUNT,
-                buildBaseConfig(keyPrefix, Duration.ofMinutes(Math.max(lockMinutes, 1L))));
+                buildBaseConfig(keyPrefix, Duration.ofMinutes(Math.max(lockMinutes, MIN_LOGIN_FAIL_CACHE_TTL_MINUTES))));
         cacheConfigs.put(CacheConfiguration.CACHE_DEPT_TREE, buildBaseConfig(keyPrefix, Duration.ofMinutes(10)));
         cacheConfigs.put(CacheConfiguration.CACHE_SYS_DICT, buildBaseConfig(keyPrefix, Duration.ofMinutes(30)));
         cacheConfigs.put(CacheConfiguration.CACHE_SYS_CONFIG, buildBaseConfig(keyPrefix, Duration.ofMinutes(30)));

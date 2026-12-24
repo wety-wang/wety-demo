@@ -69,16 +69,16 @@ application:
     exclude:
       urls: ""
     session:
-      # session超时时间（毫秒），默认 30 分钟
+      # session超时时间（毫秒），默认 30 分钟（优先由系统参数 sys.session.timeoutMinutes 控制，此处为兜底默认值）
       timeoutmillis: 1800000
       # 会话续期节流间隔（毫秒），默认 5 分钟
       refresh-interval-millis: 300000
-      # 是否允许同一账号多端并发登录：false-单端互踢（默认），true-允许并发
+      # 是否允许同一账号多端并发登录：false-单端互踢（默认），true-允许并发（优先由系统参数 sys.session.allowConcurrent 控制，此处为兜底默认值）
       allow-concurrent: ${SESSION_ALLOW_CONCURRENT:false}
     login-fail:
-      # 连续登录失败最大尝试次数
+      # 连续登录失败最大尝试次数（优先由系统参数 sys.login.failMaxAttempts 控制，此处为兜底默认值）
       max-attempts: 5
-      # 达到阈值后的锁定时长（分钟）
+      # 达到阈值后的锁定时长（分钟，优先由系统参数 sys.login.failLockMinutes 控制，此处为兜底默认值）
       lock-minutes: 15
   authorization:
     # 鉴权拦截是否开启: true/false

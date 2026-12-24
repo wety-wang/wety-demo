@@ -297,6 +297,95 @@ class SysConfigServiceTest {
         assertEquals(6, sysConfigService.getIntValue("num.small", 6, 6, 32));
     }
 
+    @Test
+    void addAndUpdate_shouldValidateTypeFormatAndBuiltinIntRanges() {
+        when(sysConfigEntityRepository.existsByConfigKeyAndDeleted(any(String.class), any(Integer.class)))
+                .thenReturn(false);
+
+        SysConfigAddDTO badNumber = new SysConfigAddDTO();
+        badNumber.setConfigKey("app.num");
+        badNumber.setConfigName("数字参数");
+        badNumber.setConfigType("NUMBER");
+        badNumber.setConfigValue("not-a-number");
+        assertThrows(CustomException.class, () -> sysConfigService.add(badNumber));
+
+        SysConfigAddDTO badBoolean = new SysConfigAddDTO();
+        badBoolean.setConfigKey("app.bool");
+        badBoolean.setConfigName("布尔参数");
+        badBoolean.setConfigType("BOOLEAN");
+        badBoolean.setConfigValue("yes");
+        assertThrows(CustomException.class, () -> sysConfigService.add(badBoolean));
+
+        SysConfigAddDTO validBoolean = new SysConfigAddDTO();
+        validBoolean.setConfigKey("app.bool.ok");
+        validBoolean.setConfigName("布尔参数");
+        validBoolean.setConfigType("BOOLEAN");
+        validBoolean.setConfigValue(" TRUE ");
+        sysConfigService.add(validBoolean);
+        ArgumentCaptor<SysConfigEntity> boolCaptor = ArgumentCaptor.forClass(SysConfigEntity.class);
+        verify(sysConfigEntityRepository, times(1)).save(boolCaptor.capture());
+        assertEquals("true", boolCaptor.getValue().getConfigValue());
+
+        SysConfigAddDTO badJson = new SysConfigAddDTO();
+        badJson.setConfigKey("app.json");
+        badJson.setConfigName("JSON参数");
+        badJson.setConfigType("JSON");
+        badJson.setConfigValue("{bad");
+        assertThrows(CustomException.class, () -> sysConfigService.add(badJson));
+
+        SysConfigEntity timeoutCfg = buildConfig(
+                "cfg-timeout",
+                SysConfigService.KEY_SESSION_TIMEOUT_MINUTES,
+                "会话超时时间（分钟）",
+                "30",
+                "NUMBER",
+                1
+        );
+        when(sysConfigEntityRepository.findByCodeAndDeleted("cfg-timeout", GlobalConst.NOT))
+                .thenReturn(Optional.of(timeoutCfg));
+        when(sysConfigEntityRepository.existsByConfigKeyAndDeletedAndCodeNot(
+                SysConfigService.KEY_SESSION_TIMEOUT_MINUTES, GlobalConst.NOT, "cfg-timeout"))
+                .thenReturn(false);
+
+        SysConfigUpdateDTO outOfRangeTimeout = new SysConfigUpdateDTO();
+        outOfRangeTimeout.setCode("cfg-timeout");
+        outOfRangeTimeout.setConfigKey(SysConfigService.KEY_SESSION_TIMEOUT_MINUTES);
+        outOfRangeTimeout.setConfigName("会话超时时间（分钟）");
+        outOfRangeTimeout.setConfigValue("0");
+        assertThrows(CustomException.class, () -> sysConfigService.update(outOfRangeTimeout));
+
+        SysConfigUpdateDTO validTimeout = new SysConfigUpdateDTO();
+        validTimeout.setCode("cfg-timeout");
+        validTimeout.setConfigKey(SysConfigService.KEY_SESSION_TIMEOUT_MINUTES);
+        validTimeout.setConfigName("会话超时时间（分钟）");
+        validTimeout.setConfigValue(" 45 ");
+        sysConfigService.update(validTimeout);
+        assertEquals("45", timeoutCfg.getConfigValue());
+    }
+
+    @Test
+    void getSessionTimeoutMillis_shouldReadMinutesAndFallbackSafely() {
+        SysConfigEntity timeoutCfg = buildConfig(
+                "cfg-timeout",
+                SysConfigService.KEY_SESSION_TIMEOUT_MINUTES,
+                "会话超时时间（分钟）",
+                "45",
+                "NUMBER",
+                1
+        );
+        when(sysConfigEntityRepository.findByConfigKeyAndDeleted(
+                SysConfigService.KEY_SESSION_TIMEOUT_MINUTES, GlobalConst.NOT))
+                .thenReturn(Optional.of(timeoutCfg));
+
+        assertEquals(45 * 60_000L, sysConfigService.getSessionTimeoutMillis(1_800_000L));
+
+        cacheManager.getCache(CacheConfiguration.CACHE_SYS_CONFIG).clear();
+        when(sysConfigEntityRepository.findByConfigKeyAndDeleted(
+                SysConfigService.KEY_SESSION_TIMEOUT_MINUTES, GlobalConst.NOT))
+                .thenReturn(Optional.empty());
+        assertEquals(1_800_000L, sysConfigService.getSessionTimeoutMillis(1_800_000L));
+    }
+
     private SysConfigEntity buildConfig(String code,
                                         String key,
                                         String name,

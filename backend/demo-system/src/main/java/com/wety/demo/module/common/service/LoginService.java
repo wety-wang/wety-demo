@@ -48,6 +48,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.ByteArrayOutputStream;
+import java.io.Serializable;
 import java.util.Base64;
 import java.util.Date;
 import java.util.List;
@@ -133,14 +134,16 @@ public class LoginService {
             checkImage(loginDTO.getCaptchaKey(), loginDTO.getCheckCode());
         }
 
-        // 2. 登录失败次数锁定检查
+        // 2. 登录失败次数锁定检查（动态读取系统参数中的最大尝试次数与锁定时长）
         String failKey = normalizeFailKey(loginName);
-        if (getLoginFailCount(failKey) >= maxLoginFailAttempts) {
-            throw new CustomException("连续登录失败次数过多，账号已锁定 " + loginFailLockMinutes + " 分钟，请稍后再试", 400);
+        int maxAttempts = getMaxLoginFailAttempts();
+        int lockMinutes = getLoginFailLockMinutes();
+        if (getLoginFailCount(failKey, lockMinutes) >= maxAttempts) {
+            throw new CustomException("连续登录失败次数过多，账号已锁定 " + lockMinutes + " 分钟，请稍后再试", 400);
         }
 
         // 3. 校验账号与密码
-        AccountEntity accountEntity = authenticateAccount(loginName, loginDTO.getPassword(), failKey);
+        AccountEntity accountEntity = authenticateAccount(loginName, loginDTO.getPassword(), failKey, lockMinutes);
 
         // 4. 登录成功，清理失败计数并生成会话
         clearLoginFailCount(failKey);
@@ -183,11 +186,14 @@ public class LoginService {
         }
     }
 
-    private AccountEntity authenticateAccount(String loginName, String encryptedPassword, String failKey) {
+    private AccountEntity authenticateAccount(String loginName,
+                                             String encryptedPassword,
+                                             String failKey,
+                                             int lockMinutes) {
         Optional<AccountEntity> accountEntityOptional = accountEntityRepository
                 .findByLoginNameAndDeleted(loginName, GlobalConst.NOT);
         if (accountEntityOptional.isEmpty()) {
-            incrementLoginFailCount(failKey);
+            incrementLoginFailCount(failKey, lockMinutes);
             loginLogService.addAuditLog(loginName, null, false);
             throw new CustomException("账号或密码错误", 400);
         }
@@ -203,7 +209,7 @@ public class LoginService {
             rawPassword = SM2Utils.decrypt(encryptedPassword);
         } catch (Exception ex) {
             log.warn("登录密码 SM2 解密失败，loginName: {}", loginName);
-            incrementLoginFailCount(failKey);
+            incrementLoginFailCount(failKey, lockMinutes);
             loginLogService.addAuditLog(loginName, accountEntity, false);
             throw new CustomException("账号或密码错误", 400);
         }
@@ -211,7 +217,7 @@ public class LoginService {
         PasswordEncoder encoder = getPasswordEncoder();
         if (StringUtils.isBlank(accountEntity.getPassword())
                 || !encoder.matches(rawPassword, accountEntity.getPassword())) {
-            incrementLoginFailCount(failKey);
+            incrementLoginFailCount(failKey, lockMinutes);
             loginLogService.addAuditLog(loginName, accountEntity, false);
             throw new CustomException("账号或密码错误", 400);
         }
@@ -219,7 +225,7 @@ public class LoginService {
     }
 
     private void saveAccountSession(AccountEntity accountEntity, String token) {
-        if (!allowConcurrentSession) {
+        if (!isAllowConcurrentSession()) {
             // 单端登录模式：淘汰同账号已有会话缓存、标记互踢提示并清理旧会话记录，提交后实时推送踢线事件
             List<AccountSessionEntity> existingSessions = accountSessionEntityRepository
                     .findAllByAccountCode(accountEntity.getCode());
@@ -241,7 +247,7 @@ public class LoginService {
         AccountSessionEntity accountSessionEntity = new AccountSessionEntity();
         accountSessionEntity.setAccountCode(accountEntity.getCode());
         Date now = new Date();
-        long timeout = Math.max(sessionTimeoutMillis, 60_000L);
+        long timeout = getSessionTimeoutMillis();
         accountSessionEntity.setCode(UUIDGenerator.generatorUUID());
         accountSessionEntity.setLoginName(accountEntity.getLoginName());
         accountSessionEntity.setUserName(accountEntity.getUserName());
@@ -474,23 +480,30 @@ public class LoginService {
         captchaCache.put(captchaKey, code);
     }
 
-    private int getLoginFailCount(String failKey) {
+    private int getLoginFailCount(String failKey, int lockMinutes) {
         Cache failCache = getCache(CacheConfiguration.CACHE_LOGIN_FAIL_COUNT);
         if (failCache == null) {
             return 0;
         }
-        Integer count = failCache.get(failKey, Integer.class);
-        return count != null ? count : 0;
+        LoginFailRecord record = failCache.get(failKey, LoginFailRecord.class);
+        if (record == null) {
+            return 0;
+        }
+        long lockWindowMillis = Math.max(lockMinutes, 1) * 60_000L;
+        if (System.currentTimeMillis() - record.getLastFailTimeMillis() >= lockWindowMillis) {
+            failCache.evict(failKey);
+            return 0;
+        }
+        return record.getCount();
     }
 
-    private void incrementLoginFailCount(String failKey) {
+    private void incrementLoginFailCount(String failKey, int lockMinutes) {
         Cache failCache = getCache(CacheConfiguration.CACHE_LOGIN_FAIL_COUNT);
         if (failCache == null) {
             return;
         }
-        Integer count = failCache.get(failKey, Integer.class);
-        int next = (count != null ? count : 0) + 1;
-        failCache.put(failKey, next);
+        int current = getLoginFailCount(failKey, lockMinutes);
+        failCache.put(failKey, new LoginFailRecord(current + 1, System.currentTimeMillis()));
     }
 
     private void clearLoginFailCount(String failKey) {
@@ -602,5 +615,83 @@ public class LoginService {
                 PASSWORD_MIN_LENGTH,
                 PASSWORD_MAX_LENGTH
         );
+    }
+
+    private int getMaxLoginFailAttempts() {
+        int fallback = Math.max(SysConfigService.MIN_LOGIN_FAIL_ATTEMPTS, maxLoginFailAttempts);
+        if (sysConfigService == null) {
+            return fallback;
+        }
+        return sysConfigService.getIntValue(
+                SysConfigService.KEY_LOGIN_FAIL_MAX_ATTEMPTS,
+                fallback,
+                SysConfigService.MIN_LOGIN_FAIL_ATTEMPTS,
+                SysConfigService.MAX_LOGIN_FAIL_ATTEMPTS
+        );
+    }
+
+    private int getLoginFailLockMinutes() {
+        int fallback = Math.max(SysConfigService.MIN_LOGIN_FAIL_LOCK_MINUTES, loginFailLockMinutes);
+        if (sysConfigService == null) {
+            return fallback;
+        }
+        return sysConfigService.getIntValue(
+                SysConfigService.KEY_LOGIN_FAIL_LOCK_MINUTES,
+                fallback,
+                SysConfigService.MIN_LOGIN_FAIL_LOCK_MINUTES,
+                SysConfigService.MAX_LOGIN_FAIL_LOCK_MINUTES
+        );
+    }
+
+    private long getSessionTimeoutMillis() {
+        if (sysConfigService == null) {
+            return Math.max(sessionTimeoutMillis, 60_000L);
+        }
+        return sysConfigService.getSessionTimeoutMillis(sessionTimeoutMillis);
+    }
+
+    private boolean isAllowConcurrentSession() {
+        if (sysConfigService == null) {
+            return allowConcurrentSession;
+        }
+        return sysConfigService.getBooleanValue(
+                SysConfigService.KEY_SESSION_ALLOW_CONCURRENT,
+                allowConcurrentSession
+        );
+    }
+
+    /**
+     * 登录失败计数缓存条目，记录连续失败次数与最近一次失败时间戳以支持动态锁定时长。
+     */
+    public static class LoginFailRecord implements Serializable {
+
+        private static final long serialVersionUID = 1L;
+
+        private int count;
+        private long lastFailTimeMillis;
+
+        public LoginFailRecord() {
+        }
+
+        public LoginFailRecord(int count, long lastFailTimeMillis) {
+            this.count = count;
+            this.lastFailTimeMillis = lastFailTimeMillis;
+        }
+
+        public int getCount() {
+            return count;
+        }
+
+        public void setCount(int count) {
+            this.count = count;
+        }
+
+        public long getLastFailTimeMillis() {
+            return lastFailTimeMillis;
+        }
+
+        public void setLastFailTimeMillis(long lastFailTimeMillis) {
+            this.lastFailTimeMillis = lastFailTimeMillis;
+        }
     }
 }

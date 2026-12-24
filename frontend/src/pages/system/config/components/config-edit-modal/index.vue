@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import type { FormInstance } from 'ant-design-vue'
+import type { SelectValue } from 'ant-design-vue/es/select'
 import type { SysConfigAddDTO, SysConfigType, SysConfigUpdateDTO, SysConfigVO } from '~@/api/system/config'
 import { message } from 'ant-design-vue'
 import { addSysConfig, updateSysConfig } from '~@/api/system/config'
@@ -40,11 +41,11 @@ const formData = reactive<{
 const title = computed(() => (isUpdate.value ? '修改系统参数' : '新增系统参数'))
 
 function validateConfigValue(_rule: any, value: string) {
-  if (value === undefined || value === null || value === '')
+  if (value === undefined || value === null || String(value).trim() === '')
     return Promise.reject(new Error('请输入参数键值'))
 
   const trimmed = String(value).trim()
-  if (formData.configType === 'NUMBER' && Number.isNaN(Number(trimmed)))
+  if (formData.configType === 'NUMBER' && !Number.isFinite(Number(trimmed)))
     return Promise.reject(new Error('数字类型参数请输入合法数值'))
 
   if (formData.configType === 'BOOLEAN' && !['true', 'false'].includes(trimmed.toLowerCase()))
@@ -61,6 +62,13 @@ function validateConfigValue(_rule: any, value: string) {
   return Promise.resolve()
 }
 
+function handleConfigTypeChange(nextType: SelectValue) {
+  if (nextType === 'BOOLEAN') {
+    const normalized = String(formData.configValue).trim().toLowerCase()
+    formData.configValue = normalized === 'true' ? 'true' : 'false'
+  }
+}
+
 function open(record?: SysConfigVO) {
   visible.value = true
   formRef.value?.clearValidate()
@@ -69,8 +77,11 @@ function open(record?: SysConfigVO) {
     formData.code = record.code
     formData.configName = record.configName
     formData.configKey = record.configKey
-    formData.configValue = record.configValue ?? ''
     formData.configType = record.configType || 'STRING'
+    const rawValue = record.configValue ?? ''
+    formData.configValue = formData.configType === 'BOOLEAN'
+      ? (String(rawValue).trim().toLowerCase() === 'true' ? 'true' : 'false')
+      : rawValue
     formData.builtIn = record.builtIn ?? 0
     formData.remark = record.remark || ''
   }
@@ -177,7 +188,13 @@ defineExpose({ open })
         label="参数类型"
         :rules="[{ required: true, message: '请选择参数类型' }]"
       >
-        <a-select v-model:value="formData.configType" :options="configTypeOptions" placeholder="请选择参数类型" />
+        <a-select
+          v-model:value="formData.configType"
+          :disabled="isUpdate && formData.builtIn === 1"
+          :options="configTypeOptions"
+          placeholder="请选择参数类型"
+          @change="handleConfigTypeChange"
+        />
       </a-form-item>
 
       <a-form-item
@@ -185,7 +202,25 @@ defineExpose({ open })
         label="参数键值"
         :rules="[{ required: true, validator: validateConfigValue }]"
       >
+        <a-radio-group
+          v-if="formData.configType === 'BOOLEAN'"
+          v-model:value="formData.configValue"
+        >
+          <a-radio value="true">
+            是（true）
+          </a-radio>
+          <a-radio value="false">
+            否（false）
+          </a-radio>
+        </a-radio-group>
+        <a-input
+          v-else-if="formData.configType === 'NUMBER'"
+          v-model:value="formData.configValue"
+          :maxlength="50"
+          placeholder="请输入数字"
+        />
         <a-textarea
+          v-else
           v-model:value="formData.configValue"
           :maxlength="2000"
           :rows="3"

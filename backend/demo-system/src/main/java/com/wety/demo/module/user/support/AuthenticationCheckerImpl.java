@@ -9,11 +9,13 @@ import com.wety.demo.core.authentication.AuthenticationChecker;
 import com.wety.demo.core.authentication.AuthenticationTokenResolver;
 import com.wety.demo.core.config.CacheConfiguration;
 import com.wety.demo.module.auditlog.service.LoginLogService;
+import com.wety.demo.module.system.service.SysConfigService;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
@@ -55,6 +57,9 @@ public class AuthenticationCheckerImpl implements AuthenticationChecker<AccountE
 
     @Resource
     private CacheManager cacheManager;
+
+    @Autowired(required = false)
+    private SysConfigService sysConfigService;
 
     @Override
     public AccountEntity checkAuthentication(HttpServletRequest request) {
@@ -134,7 +139,15 @@ public class AuthenticationCheckerImpl implements AuthenticationChecker<AccountE
     }
 
     private boolean isSessionExpired(long lastUpdateTimeMillis, long now) {
-        return loginSessionTimeoutMillis != null && (now - lastUpdateTimeMillis) > loginSessionTimeoutMillis;
+        return (now - lastUpdateTimeMillis) > getSessionTimeoutMillis();
+    }
+
+    private long getSessionTimeoutMillis() {
+        long fallback = loginSessionTimeoutMillis != null ? Math.max(loginSessionTimeoutMillis, 60_000L) : 1_800_000L;
+        if (sysConfigService == null) {
+            return fallback;
+        }
+        return sysConfigService.getSessionTimeoutMillis(fallback);
     }
 
     private boolean isAccountActive(AccountEntity account) {
@@ -156,7 +169,7 @@ public class AuthenticationCheckerImpl implements AuthenticationChecker<AccountE
             sessionCache.put(cached.getToken(), cached);
         }
         try {
-            long timeout = loginSessionTimeoutMillis != null ? Math.max(loginSessionTimeoutMillis, 60_000L) : 1_800_000L;
+            long timeout = getSessionTimeoutMillis();
             accountSessionRepository.findFirstByTokenOrderByIdDesc(cached.getToken()).ifPresent(session -> {
                 session.setUpdateTime(new Date(now));
                 session.setExpireTime(new Date(now + timeout));
